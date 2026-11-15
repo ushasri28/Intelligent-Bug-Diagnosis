@@ -1,0 +1,329 @@
+bug_id,title,description,root_cause,resolution,status,product,component,severity,priority,source,source_url
+APACHE-SPARK-61746,Bring GraphFrames into Apache Spark,"SPIP: *https://docs.google.com/document/d/1v8OEV5Qqk5LE1XID4ZiPF5rLkAk-Zz6fp0tns9Z_TA8/edit?tab=t.0#heading=h.gyctgc3sxe0q*
+Email thread: *https://lists.apache.org/thread/skccwj4vyrcqy3jm6207ywqf5xjzt5zo*",,,Open,Spark,Graph,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61746
+APACHE-SPARK-61745,Spark Connect createDataFrame fails on empty NumPy ndarray and empty PyArrow Table,"In Spark Connect, createDataFrame raises CANNOT_INFER_EMPTY_SCHEMA for an empty NumPy ndarray or an empty PyArrow Table when no schema is passed. Classic PySpark accepts both, because the input already carries its column types.
+
+{code:python}
+import numpy as np
+import pyarrow as pa
+
+spark.createDataFrame(np.empty((0, 2))).dtypes
+spark.createDataFrame(pa.table({""a"": pa.array([], pa.int64())})).dtypes
+{code}
+
+Classic:
+{code}
+[('_1', 'double'), ('_2', 'double')]
+[('a', 'bigint')]
+{code}
+
+Connect:
+{code}
+PySparkValueError: [CANNOT_INFER_EMPTY_SCHEMA] Can not infer schema from an empty dataset.
+{code}
+
+The Connect client checks len(data) == 0 before it reaches the ndarray and Arrow Table branches. The check should only apply to inputs whose schema has to be inferred from rows.
+",,,Open,Spark,"Connect, PySpark",,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61745
+APACHE-SPARK-61744,"Test that the native regression and clustering objects are of their public classes, and that the vendored Pipeline and validators save and load them",,,,Open,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61744
+APACHE-SPARK-61743,Support whole-stage codegen for WindowGroupLimitExec,,,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61743
+APACHE-SPARK-61742,Open event logs with the sequential read policy,"{{EventLogFileReader.openEventLog}} opens event logs with {{FileSystem.open()}}. Event logs are always read from start to end, but this call does not tell the filesystem about that.
+
+Since HADOOP-19559 (Hadoop 3.4.3 and 3.5.0), the default S3A input stream is the analytics stream. It keeps per-object state for the lifetime of the filesystem, and only removes an object's state when the stream is closed if the stream was opened with a sequential read policy (see HADOOP-20058). A History Server that reads event logs from S3 keeps one cached FileSystem for its whole life, so its heap grows with every event log it reads, until it runs out of memory.
+
+A local measurement against an S3-compatible server, reading 4,000 small event logs with hadoop-aws 3.5.0 and the default stream type:
+* {{FileSystem.open()}}: live heap grew by about 34 KB per log, and 144,100 {{MeanStatistic}} objects were retained.
+* {{FileSystem.openFile()}} with {{fs.option.openfile.read.policy=sequential}}: live heap did not grow.
+
+Proposed fix: open event logs with {{FileSystem.openFile()}} and set {{fs.option.openfile.read.policy}} to {{sequential}}, the same way {{HadoopLineRecordReader}} already uses {{openFile()}} (SPARK-52482).",,,Open,Spark,Spark Core,,Minor,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61742
+APACHE-SPARK-61741,CBO: FilterEstimation.evaluateBinaryForNumeric throws NumberFormatException when distinctCount is 0,"{code:sql}
+CREATE TABLE p (b INT, c INT, a INT) USING parquet PARTITIONED BY (a);
+INSERT INTO p VALUES (1, 1, 1), (-1, 3, -3);
+CREATE TABLE t (k INT, v INT) USING parquet;   -- empty
+ANALYZE TABLE p COMPUTE STATISTICS FOR ALL COLUMNS;
+ANALYZE TABLE t COMPUTE STATISTICS FOR ALL COLUMNS;
+SET spark.sql.cbo.enabled=true;
+SELECT p.a FROM p JOIN t ON p.a = t.k WHERE p.a < 1 AND t.k > 0;
+-- java.lang.NumberFormatException: Character N is neither a decimal digit number ...
+--   at ...FilterEstimation.evaluateBinaryForNumeric(FilterEstimation.scala:562)
+{code}
+
+p.a < 1 plus the inferred p.a > 0 leaves a column stat with distinctCount 0 but min/max set. At the boundary case, percent = 1.0 - 1.0 / ndv is -Infinity, ceil(0 * -Infinity) is NaN, and the BigDecimal conversion throws. SPARK-23799 fixed the same division in evaluateInSet; evaluateBinaryForNumeric needs the same ndv == 0 guard. 3.5.9 through master; I have a patch with a test.",,,Open,Spark,SQL,,Minor,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61741
+APACHE-SPARK-61740,"DPP predicate pushed into a non-partitioned UNION branch fails with ""IN dynamicpruning#N has not finished"" without whole-stage codegen","{code:sql}
+CREATE TABLE p (x INT, k INT) USING parquet PARTITIONED BY (k);
+INSERT INTO p VALUES (1, 1), (2, 2), (3, 3), (4, NULL);
+CREATE TABLE n (k INT, v INT) USING parquet;
+INSERT INTO n VALUES (1, 10), (2, 20), (5, 50);
+CREATE TABLE d (k INT) USING parquet;
+INSERT INTO d VALUES (1), (2), (7);
+SET spark.sql.codegen.wholeStage=false;
+SELECT u.k FROM (SELECT k FROM p UNION ALL SELECT k FROM n) u JOIN d ON u.k = d.k WHERE d.k IN (1, 2);
+-- IllegalArgumentException: requirement failed: input[0, int, true] IN dynamicpruning#64 has not finished
+{code}
+
+Since SPARK-39217 the DPP filter is pushed into every UNION branch. On the non-partitioned branch it stays in a FilterExec. InSubqueryExec does not broadcast DPP results (driver-only), so the interpreted filter evaluates it in a task with no result. With codegen it is evaluated on the driver and works.
+
+On 3.5.9–4.2.1 the same failure happens with default settings when the non-partitioned branch's key is a higher-order function (e.g. aggregate(arr, 0, (a, e) -> a + e)); that variant passes on master. The codegen-off repro still fails on master (f090eaca12).
+
+Dropping DPP predicates from branches whose scan is not partitioned on the key (e.g. in CleanupDynamicPruningFilters) fixes it; I have a patch with a test.",,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61740
+APACHE-SPARK-61739,Filter pushdown with a DATE or TIMESTAMP literal between 1582-10-05 and 1582-10-14 skips matching rows,"Those days exist in Spark's proleptic Gregorian calendar but not in java.sql.Date's hybrid calendar. DataSourceStrategy converts the literal with convertToScala, so the pushed filter carries 1582-10-15 (DATE) or a time ten days later (TIMESTAMP), and row groups are skipped. Default configuration.
+
+{code:python}
+import datetime
+for d in [""1582-10-04"", ""1582-10-15"", ""1582-10-16""]:   # one file each
+    spark.createDataFrame([(datetime.date.fromisoformat(d),)], ""d DATE"").coalesce(1).write.mode(""append"").parquet(""/tmp/gap"")
+df = spark.read.parquet(""/tmp/gap"")
+df.where(""d > DATE'1582-10-10'"").count()    # 1, expected 2
+df.where(""d <> DATE'1582-10-10'"").count()   # 2, expected 3
+{code}
+
+PushedFilters shows GreaterThan(d,1582-10-15). TIMESTAMP_MICROS Parquet columns are affected as well. ORC DATE columns behave the same, also with spark.sql.datetime.java8API.enabled=true (OrcFilters converts LocalDate back to java.sql.Date). For ORC TIMESTAMP, SPARK-60152 (apache/spark#60293) already stops pushing these literals, but only inside OrcFilters, so the Parquet path and ORC DATE are still affected.
+
+When the file itself holds a gap value (any writer using the proleptic calendar: Spark in CORRECTED mode, pyarrow, delta-rs), equality fails too:
+{code:python}
+import datetime, pyarrow as pa, pyarrow.parquet as pq
+pq.write_table(pa.table({""d"": pa.array([datetime.date(1582, 10, 10)], pa.date32())}), ""/tmp/gap2/a.parquet"")
+spark.read.parquet(""/tmp/gap2"").where(""d = DATE'1582-10-10'"").count()   # 0, expected 1
+{code}
+The same happens through Delta tables (spark.read.format(""delta"")), because the scan uses the same Parquet pushdown; it does not depend on Delta's data skipping.
+
+Reproduced on 3.5.9, 4.0.5, 4.1.4, 4.2.1 and master. I have a patch that skips pushdown for literals in the gap, with tests, and can open a PR.
+
+Found while comparing the same files with pushdown on and off.",,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61739
+APACHE-SPARK-61738,Parquet filter pushdown on TIMESTAMP_MILLIS columns truncates sub-millisecond literals and skips matching rows,"ParquetFilters.timestampToMillis floors the literal to whole milliseconds. That is safe for =, >, >=, <=, because Spark re-evaluates the filter after the scan, but not for < and <> (and NOT IN, which becomes notEq). Row groups whose min, or whose only value, equals the floored literal are skipped. Default configuration.
+
+{code:python}
+spark.conf.set(""spark.sql.session.timeZone"", ""UTC"")
+spark.conf.set(""spark.sql.parquet.outputTimestampType"", ""TIMESTAMP_MILLIS"")
+for t in [""1900-01-01 00:00:00"", ""2020-01-01 00:00:00""]:   # one file each
+    spark.sql(f""SELECT TIMESTAMP'{t}' AS t"").coalesce(1).write.mode(""append"").parquet(""/tmp/z1"")
+df = spark.read.parquet(""/tmp/z1"")
+df.where(""t < TIMESTAMP'1900-01-01 00:00:00.000001'"").count()    # 0, expected 1
+df.where(""t <> TIMESTAMP'2020-01-01 00:00:00.000001'"").count()   # 1, expected 2
+{code}
+
+Correct with spark.sql.parquet.filterPushdown=false, with TIMESTAMP_MICROS files, and with literals on the millisecond grid. Same result with the V2 source and with the vectorized reader off.
+
+Reproduced on 3.5.9, 4.0.5, 4.1.4, 4.2.1 and master (b2fc1bef1b).
+
+The ORC equivalent was SPARK-60326 / SPARK-60436. For Parquet, valueCanMakeFilterOn already refuses sub-microsecond bounds; refusing literals that are not on the millisecond grid for ParquetTimestampMillisType would fix it (or round lt up and skip notEq for them).
+
+Found while comparing the same files with pushdown on and off.",,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61738
+APACHE-SPARK-61737,"Make the native ML classes subclasses of PySpark's classes, so that their objects are instances of every class of PySpark's MRO","The objects of PySpark's ML classes are instances of every class of their MRO: MLWritable, MLReadable, Identifiable, JavaMLWritable and JavaMLReadable, HasTrainingSummary and the summary bases, the param mixins (HasMaxIter, HasFeaturesCol, ...), PredictionModel and ClassificationModel, the Java wrappers, and the class itself.
+
+The native ML classes of Spark Connect Rust are PyO3 classes, registered as virtual subclasses of PySpark's ABC bases (Estimator, Model, Params, Evaluator) only: isinstance(model, MLWritable) is False for every native class (MLWritable is a plain class), and so PySpark's own pyspark.ml.Pipeline and validators refuse to save native stages (""... is not MLWritable""). Every one of the 140 classes of the full API has a class of PySpark's MRO that it is not a subclass of.
+",,,Open,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61737
+APACHE-SPARK-61736,"Export PySpark's Evaluator from the native pyspark.ml.connect.evaluation, and update the stale notes of the native ML docs","pyspark.ml.connect.evaluation, the module of the native evaluators of Spark Connect Rust, lacks Evaluator, the one name of the __all__ of a pyspark.ml module that the native modules do not have: it is to be PySpark's own pyspark.ml.evaluation.Evaluator, the ABC that the native evaluators are registered under, as pyspark.ml.connect.tuning has PySpark's ParamGridBuilder. Also, docs/compatibility.md has stale notes of the native ML classes (""follow as they are completed"", members that the classes have now).
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61736
+APACHE-SPARK-61735,"Construct the native ML models of no arguments, as PySpark's JavaModel(java_model=None)","Every model class of pyspark.ml constructs with no arguments, as JavaModel(java_model=None): a model of a new uid of its class and of its params, none set, of no server-side object. Its Params API, copy and write() work; its members of the server, __repr__, a transform and a save raise a bare AssertionError, and so does the params walk of a model of functools.cached_property members (trees of a tree ensemble), and so its explainParams and copy. Over Spark Connect, another java_model is an AssertionError (assert isinstance(java_model, RemoteModelRef)).
+
+No native model class of Spark Connect Rust constructs: KMeansModel(), LinearSVCModel(), LDAModel() and the others raise ""TypeError: cannot create ... instances"".
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61735
+APACHE-SPARK-61734,Python UDTF with PARTITION BY gets a partition's rows in several runs when a LEFT ANTI / LEFT SEMI join with a constant-false condition is pushed below it,"{code:python}
+import datetime
+from pyspark.sql import SparkSession, functions as F
+from pyspark.sql.functions import udtf
+
+spark = (SparkSession.builder
+         .config(""spark.sql.shuffle.partitions"", ""1"")
+         .config(""spark.sql.execution.pythonUDTF.arrow.enabled"", ""false"")
+         .getOrCreate())
+
+class CountPerKey:
+    def __init__(self):
+        self.k, self.n = None, 0
+    def eval(self, row):
+        self.k = row[""k""]
+        self.n += 1
+    def terminate(self):
+        yield self.k, self.n
+
+spark.udtf.register(
+    ""count_per_key"",
+    udtf(CountPerKey, returnType=""k: date, n: int"", useArrow=False).asDeterministic())
+
+d1, d2 = datetime.date(2004, 4, 12), datetime.date(2009, 11, 30)
+spark.createDataFrame([(d1,), (d2,), (d1,), (d2,)], ""k date"").createOrReplaceTempView(""t"")
+
+u = spark.sql(""SELECT * FROM count_per_key(TABLE(t) PARTITION BY k)"")
+print(sorted(u.collect()))
+# [Row(k=datetime.date(2004, 4, 12), n=2), Row(k=datetime.date(2009, 11, 30), n=2)]
+
+r = u.select(F.col(""k"").alias(""k2""))
+v = u.join(r, F.lit(None).cast(""boolean""), ""left_anti"")   # NOT EXISTS (... WHERE NULL): every row of u
+print(sorted(v.collect()))
+# expected: the same 2 rows as u
+# actual:   [Row(k=datetime.date(2004, 4, 12), n=1), Row(k=datetime.date(2004, 4, 12), n=1),
+#            Row(k=datetime.date(2009, 11, 30), n=1), Row(k=datetime.date(2009, 11, 30), n=1)]
+v.explain()   # no Sort [partition_by_0] below BatchEvalPythonUDTF
+{code}
+Same on 4.0.0, 4.1.1 and 4.2.0. The UDTF sees each partition key in two separate runs, so {{terminate()}} is called once per run. The condition {{(u.k = r.k2) AND false}} gives the same result. In the query where this was found, the condition was a comparison that the optimizer folds to false only after the first pushdown step. Without {{asDeterministic()}} the result is right, because the pushdown requires a deterministic Generate.
+
+Cause (master d3f4a73a):
+1. {{PushDownLeftSemiAntiJoin}}, case ""LeftSemi/LeftAnti over UnaryNode"", pushes the join through {{u}} when {{PushPredicateThroughNonJoin.canPushThrough(u)}} holds, and {{canPushThrough}} returns true for every {{Generate}}. A condition that references no column passes the {{references.subsetOf(u.child.outputSet ++ rightOp.outputSet)}} check. The join lands between the UDTF's {{Generate}} and its {{Project <- Sort [partition_by_0] <- RepartitionByExpression}} input.
+2. {{EliminateSorts}}, case {{Join}} with a deterministic condition, calls {{recursiveRemoveSort}} on both children and drops that Sort.
+3. The anti join with the false condition is removed later. The final plan is {{BatchEvalPythonUDTF <- Project <- Exchange hashpartitioning(partition_by_0)}} with no Sort, and the Python runner starts a new partition at every key change.
+
+The Sort below a UDTF with PARTITION BY / ORDER BY is required for correctness, so it should not be separable from the Generate. Possible fixes: do not push semi / anti joins through a {{Generate}} of a Python UDTF that has partitioning or ordering, or express the per-partition order as a physical {{requiredChildOrdering}} of the UDTF exec node instead of a logical Sort.
+",,,Open,Spark,"PySpark, SQL",,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61734
+APACHE-SPARK-61733,"Save and load OneVsRest and OneVsRestModel in PySpark's format, in the Rust API and the Python binding",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61733
+APACHE-SPARK-61732,"Add PySpark's LDAModel, the base class of the native LocalLDAModel and DistributedLDAModel","PySpark's pyspark.ml.clustering has LDAModel, the base class of LocalLDAModel and DistributedLDAModel (both are (LDAModel, JavaMLReadable, JavaMLWritable)), with the members of an LDA model (describeTopics, estimatedDocConcentration, isDistributed, logLikelihood, logPerplexity, topicsMatrix, vocabSize, the setters, the getters of its 14 params, the Params API and transform) and no persistence of its own.
+
+The native pyspark.ml.connect.clustering of Spark Connect Rust has no LDAModel: its two LDA models are unrelated classes, each with all those members, so isinstance(model, LDAModel) has no native class to hold of, and LDAModel is the one clustering class of pyspark.ml 4.3.0 that has no native class.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61732
+APACHE-SPARK-61731,"Fetch StopWordsRemover's server defaults, and send the datasets of PrefixSpan and the ALS subsets and fetch the ALS rank as PySpark does","Follow-up of the native feature, fpm and recommendation classes of Spark Connect Rust, to match pyspark.ml 4.3.0:
+- StopWordsRemover's constructor holds the server defaults (stopWords, locale) that PySpark's constructor fetches of the ML helper; without a session it raises PySpark's bare AssertionError.
+- ALSModel: rank is fetched on each access, as PySpark does, and recommendForAllUsers, recommendForAllItems, recommendForUserSubset and recommendForItemSubset are members of the native model.
+- PrefixSpan.findFrequentSequentialPatterns and ALSModel.recommendForUserSubset/recommendForItemSubset send their dataset as pyspark.ml.connect.serialize does, in a lazy DataFrame that the server rejects of a value that is not a DataFrame, as with official PySpark.
+- The Rust API's ALSModel::rank() fetches the rank on each call, and a load sends its Read alone.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61731
+APACHE-SPARK-61730,"Add the native decision tree, random forest and gradient-boosted tree classification models and the random forest summaries to the Python binding, with PySpark's Params API",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61730
+APACHE-SPARK-61729,Eliminate redundant Window/Filter after WindowGroupLimit truncates to a top-1 row_number(),,,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61729
+APACHE-SPARK-61728,"Send a (value, DataType) argument of the native ML calls as the literal of that type, as PySpark does","serialize of pyspark.ml.connect.serialize sends a (value, DataType) pair, a tuple of two whose second item is a DataType, as LiteralExpression(value, dataType): the literal of that type. Its asserts raise a bare AssertionError of a value that is not of the type, such as (""x"", IntegerType()), and of a type that no literal has (MapType, StructType, CharType, VarcharType, YearMonthIntervalType, a UDT), also with a None value.
+
+The native ML classes of Spark Connect Rust raise the UNSUPPORTED_DATA_TYPE of a tuple for such an argument of their calls (ChiSquareTest.test, Correlation.corr, PowerIterationClustering.assignClusters, the members of a model), where official PySpark 4.3.0 sends the literal for the server to reject or raises its AssertionError.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61728
+APACHE-SPARK-61727,Surface MALFORMED_CSV_RECORD instead of TextParsingException when schema_of_csv input exceeds maxColumns or maxCharsPerColumn,"h2. Bug / gap
+schema_of_csv surfaces a raw com.univocity.parsers.common.TextParsingException (caused by java.lang.ArrayIndexOutOfBoundsException) when its input exceeds maxColumns or maxCharsPerColumn. SchemaOfCsvEvaluator.evaluate (sql/catalyst/.../expressions/csv/CsvExpressionEvalUtils.scala) calls csvParser.parseLine directly instead of the UnivocityParser.parseLine helper that SPARK-57195 added for exactly this failure. from_csv and CSV data source reads/inference on the same input already raise MALFORMED_CSV_RECORD.
+h2. Reproduction
+{code}
+SELECT schema_of_csv('a,b,c', map('maxColumns', '2'));
+-- com.univocity.parsers.common.TextParsingException: java.lang.ArrayIndexOutOfBoundsException - Index 2 out of bounds for length 2
+SELECT schema_of_csv('abcdef', map('maxCharsPerColumn', '3'));
+-- com.univocity.parsers.common.TextParsingException: Length of parsed input (4) exceeds the maximum number of characters defined in your parser settings (3).
+-- Same input, other paths:
+SELECT from_csv('a,b,c', 'a STRING', map('maxColumns', '2'));
+-- [MALFORMED_CSV_RECORD] Malformed CSV record: a,b,c SQLSTATE: KD000
+{code}
+Expected:
+{code}
+SELECT schema_of_csv('a,b,c', map('maxColumns', '2'));
+-- [MALFORMED_CSV_RECORD] Malformed CSV record: a,b,c SQLSTATE: KD000
+{code}
+h2. Why it matters
+Users get a raw third-party parser exception with no error condition or SQLSTATE, inconsistent with from_csv and CSV reads, which already report MALFORMED_CSV_RECORD for the same input. Also reachable with default options for a sample row of more than 20480 columns.
+h2. Related work
+SPARK-57195 added UnivocityParser.parseLine to translate this exception into MALFORMED_CSV_RECORD for CSV schema inference and multiLine reads; SPARK-57515 closed the header-row gap it left. The schema_of_csv expression path was not covered by either. Searched JIRA for schema_of_csv, SchemaOfCsv, maxColumns, maxCharsPerColumn, TextParsingException, and GitHub PRs for schema_of_csv / SchemaOfCsvEvaluator / CsvExpressionEvalUtils / MALFORMED_CSV_RECORD on 2026-11-14.
+h2. Proposed fix
+Replace csvParser.parseLine(csv.toString) in SchemaOfCsvEvaluator.evaluate with UnivocityParser.parseLine(csvParser, csv.toString), reusing the existing translation (including its bounded bad-record content).",,,Open,Spark,SQL,,Minor,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61727
+APACHE-SPARK-61726,Honor the parse mode in schema_of_json instead of surfacing raw Jackson exceptions on malformed input,"h2. Bug / gap
+schema_of_json does not handle malformed or over-limit JSON input. SchemaOfJsonEvaluator.evaluate (sql/catalyst/.../expressions/json/JsonExpressionEvalUtils.scala) calls JsonInferSchema.inferField with no error handling, so Jackson's JsonEOFException, JsonParseException and StreamConstraintsException surface to the user as raw internal exceptions (a bare Py4JJavaError in PySpark). The 'mode' option is ignored: FAILFAST and PERMISSIVE both throw the same raw exception. The JSON data source (JsonInferSchema.infer) and schema_of_xml (XmlInferSchema.infer) both route the same failures through the parse mode.
+h2. Reproduction
+{code}
+SELECT schema_of_json('{""a"":');
+-- com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input within/between Object entries
+SELECT schema_of_json('{""a"":', map('mode', 'FAILFAST'));
+-- com.fasterxml.jackson.core.io.JsonEOFException: Unexpected end-of-input within/between Object entries
+-- PySpark, default options, nesting deeper than Jackson's default limit of 1000:
+spark.range(1).select(F.schema_of_json(F.lit(""["" * 1001 + ""1"" + ""]"" * 1001))).collect()
+-- com.fasterxml.jackson.core.exc.StreamConstraintsException: Document nesting depth (1001) exceeds the maximum allowed (1000, ...)
+-- For comparison:
+SELECT schema_of_xml('<a><b>');                          -- STRUCT<_corrupt_record: STRING>
+SELECT schema_of_xml('<a><b>', map('mode','FAILFAST'));  -- [MALFORMED_RECORD_IN_PARSING.WITHOUT_SUGGESTION]
+spark.read.json(sc.parallelize(['{""a"":'])).schema        -- struct<_corrupt_record:string>
+{code}
+Expected:
+{code}
+SELECT schema_of_json('{""a"":');                          -- STRUCT<_corrupt_record: STRING>
+SELECT schema_of_json('{""a"":', map('mode','FAILFAST'));  -- [MALFORMED_RECORD_IN_PARSING.WITHOUT_SUGGESTION] ...
+{code}
+h2. Why it matters
+schema_of_json is typically used on a sample record to build a from_json schema. A truncated or malformed sample, or a deeply nested one, fails with a raw Jackson exception instead of a named error condition, and the documented parse-mode option has no effect. This is inconsistent with schema_of_xml and with JSON data source schema inference.
+h2. Related work
+SPARK-57517 fixed schema_of_json for non-string literal input (type check) but did not touch the evaluation path. No related ticket found: searched JIRA for schema_of_json, SchemaOfJson, JsonEOFException, JsonParseException, StreamConstraintsException, maxNestingDepth, and GitHub PRs for schema_of_json / SchemaOfJsonEvaluator / JsonExpressionEvalUtils on 2026-11-14.
+h2. Proposed fix
+In SchemaOfJsonEvaluator.evaluate, catch JsonProcessingException (which includes StreamConstraintsException) and MalformedInputException, and apply the same parse-mode handling as JsonInferSchema.infer: PERMISSIVE returns STRUCT<_corrupt_record: STRING> (honoring columnNameOfCorruptRecord), DROPMALFORMED returns STRUCT<>, FAILFAST raises MALFORMED_RECORD_IN_PARSING. Reuse JsonInferSchema's handler rather than duplicating it. Add a migration guide note, since the default (PERMISSIVE) behaviour changes from an exception to a returned schema.",,,Open,Spark,SQL,,Minor,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61726
+APACHE-SPARK-61725,Fix wrong results by DSv2 MERGE that references metadata columns on tables accepting any schema,,,,Open,Spark,SQL,,Blocker,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61725
+APACHE-SPARK-61724,"Fix CBO failing on analyzed `TIMESTAMP_NTZ`, `TIME` and ANSI interval columns",,,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61724
+APACHE-SPARK-61723,"Avoid quadratic time when rewriting DSv2 DELETE, UPDATE and MERGE on wide tables",,,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61723
+APACHE-SPARK-61722,Avoid rendering unrequired column code in evaluateRequiredVariables,,,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61722
+APACHE-SPARK-61721,"Add the native NaiveBayes, MultilayerPerceptron, FM and OneVsRest models and summaries to the Python binding, with PySpark's Params API",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61721
+APACHE-SPARK-61720,Share the Python worker idle timeout handling between the Python runner readers,"The handling of the Python worker idle timeout exists in three copies: in BasePythonRunner.ReaderInputStream (the synchronous read path), in the socket input stream of the pipelined read path, and in PythonPlannerRunner.WorkerInputStream on the driver. Each copy logs the timeout, kills the worker if killOnIdleTimeout is set, and fails the read once the killed worker has closed the connection. A fix in one of them has to be repeated in the others by hand.
+
+This moves the logic into one shared helper used by all three readers, without changing behavior. The pipelined read path also gets a test for the idle timeout, which it did not have.",,Fixed,Resolved,Spark,"PySpark, Spark Core, SQL",,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61720
+APACHE-SPARK-61719,"Send the params of a loaded ML object again as PySpark does, and replay the regression and clustering goldens offline",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61719
+APACHE-SPARK-61718,"Replay the feature, fpm, recommendation and evaluation goldens offline against the Rust ML API",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61718
+APACHE-SPARK-61717,"Add PySpark's Params API, typed models and persistence to the native feature estimators and their models","Part of completing the native ML classes of pyspark.ml.connect to the full pyspark.ml 4.3.0 surface, after the feature transformers (SPARK-61710).
+
+The 20 native feature estimators and their 19 typed models get PySpark's API of pyspark.ml.feature:
+- the Params API, every getter and setter, setParams, fitMultiple and param maps;
+- the typed models of their members: the LSH joins and nearest neighbours, Word2Vec's vectors and synonyms, the category maps of VectorIndexerModel, from_vocabulary, from_labels and from_arrays_of_labels;
+- QuantileDiscretizer, whose fit is a Bucketizer of a new uid, as PySpark's;
+- write, save, read and load, as RemoteMLWriter and RemoteMLReader save and load them.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61717
+APACHE-SPARK-61716,"Serialize every argument of the native ChiSquareTest, Correlation and KolmogorovSmirnovTest as PySpark does",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61716
+APACHE-SPARK-61715,Check binary compatibility against Spark 4.3.0,"Spark 4.3.0 was released on 2026-10-27, but MiMa still checks binary compatibility against 4.2.0 (project/MimaBuild.scala), so nothing checks the signatures that Spark 4.3 added. Use 4.3.0 as the previous artifact version, as SPARK-60384 did for 4.2.0, so that 4.4.0 is checked against the release before it.
+
+The first run against 4.3.0 finds five problems, all in the constructor of the internal org.apache.spark.shuffle.streaming.StreamingShuffleReader, which SPARK-61387 changed.",,,Open,Spark,Build,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61715
+APACHE-SPARK-61714,"Add PySpark's Pipeline, CrossValidator, TrainValidationSplit and their models to the Rust API","Part of completing the native ML classes and the Rust API to the full pyspark.ml 4.3.0 surface, after the validators of the Python classes (SPARK-61708).
+
+The Rust API gets PySpark's meta-algorithms, of any estimators, transformers, models and evaluators, as PySpark 4.3.0 runs them over Spark Connect, on the client:
+- stages of cloneable estimators, transformers and models, and param maps of the uid of a stage and the name of its param, with PySpark's ParamGridBuilder;
+- Pipeline and PipelineModel, of Pipeline._fit;
+- CrossValidator, TrainValidationSplit and their models: PySpark's splits, cached, the fits of the param maps in parallel, numpy's metrics and best index, and the fit of the best map;
+- the persistence of PySpark's Python format, which PySpark loads of the Rust API and the Rust API of PySpark.
+
+They replace the Pipeline of stage names and the CrossValidator of numeric params of the Rust API, whose fits raised NOT_IMPLEMENTED.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61714
+APACHE-SPARK-61713,"Add PySpark's Params API, typed models and persistence to the native FPGrowth, PrefixSpan and ALS","Part of completing the native ML classes of pyspark.ml.connect to the full pyspark.ml 4.3.0 surface, after the PyO3 base (SPARK-61697).
+
+The native FPGrowth, PrefixSpan and ALS get PySpark's API of pyspark.ml.fpm and pyspark.ml.recommendation:
+- FPGrowth and ALS: the Params API, setParams, fitMultiple, param maps, and save and load;
+- FPGrowthModel (freqItemsets, associationRules) and ALSModel (rank, userFactors, itemFactors, the recommendations): typed models of their members, their setters, the defaults of their estimators, and save and load;
+- PrefixSpan: the Params API, as a class of Params;
+- the use of a fitted model with a DataFrame of another session follows PySpark's (the error of a transform is the server's, of its collect), instead of an eager error of the client.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61713
+APACHE-SPARK-61712,"Add the native LogisticRegression model and summaries to the Python binding, with PySpark's Params API and thresholds",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61712
+APACHE-SPARK-61711,"Fetch the server defaults of the native ML classes as PySpark's constructors do, and refuse Column arguments of their members","Part of completing the native ML classes of pyspark.ml.connect to the full pyspark.ml 4.3.0 surface (fixes of the PyO3 base, SPARK-61697, that the area conversions found):
+- The defaults that PySpark's constructor fetches of the server, by the ML helper (StopWordsRemover's default stop words and locale), are recorded as the fetch in the API golden, and the native constructors fetch them of the active session, raising PySpark's AssertionError without one.
+- An argument of a member of a native model that is a Column, even of a literal, raises PySpark's UNSUPPORTED_DATA_TYPE, as pyspark.ml.connect.serialize raises it.
+- The native classes of Params that neither fit, transform nor evaluate (PrefixSpan) are virtual subclasses of pyspark.ml.param.Params.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61711
+APACHE-SPARK-61710,"Add PySpark's Params API, param maps and persistence to the native feature transformers","Part of completing the native ML classes of pyspark.ml.connect to the full pyspark.ml 4.3.0 surface, after the PyO3 base (SPARK-61697).
+
+The 18 native feature transformers (Binarizer through VectorSlicer, StopWordsRemover included) get PySpark's API of pyspark.ml.feature:
+- the Params API, every getter and setter, and setParams;
+- the defaults of each instance (a load keeps the outputCol of the uid that the object was made of, as _resetUid keeps it);
+- transform(dataset, params), which transforms of a copy of a non-empty param map;
+- write, save, read and load, as RemoteMLWriter and RemoteMLReader save and load them.
+
+The feature estimators and their typed models follow in another change.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61710
+APACHE-SPARK-61709,"Add PySpark's Params API, param maps and persistence to the native evaluators","Part of completing the native ML classes of pyspark.ml.connect to the full pyspark.ml 4.3.0 surface, after the PyO3 base (SPARK-61697).
+
+The six native evaluators (BinaryClassificationEvaluator, MulticlassClassificationEvaluator, MultilabelClassificationEvaluator, RegressionEvaluator, ClusteringEvaluator, RankingEvaluator) get PySpark's API of pyspark.ml.evaluation:
+- keyword-only constructors, setParams, every getter and setter, and the Params API;
+- evaluate(dataset, params), which evaluates a copy of a non-empty param map, and isLargerBetter;
+- write, save, read and load, which keep the uid and the params, as RemoteMLWriter and RemoteMLReader save and load them.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61709
+APACHE-SPARK-61708,"Add PySpark's CrossValidator, TrainValidationSplit and their models to the native ML classes","Part of completing the native ML classes of pyspark.ml.connect to the full pyspark.ml 4.3.0 surface, after the Pipeline (SPARK-61705).
+
+The native CrossValidator held its numeric params only, and its fit raised NOT_IMPLEMENTED; there was no TrainValidationSplit. Add PySpark's validators of pyspark.ml.tuning, natively, as PySpark 4.3.0 has them over Spark Connect: CrossValidator, CrossValidatorModel, TrainValidationSplit and TrainValidationSplitModel.
+- fit is PySpark's _fit, on the client: the splits of PySpark's (rand(seed) folds, a fold column, a train ratio), cached as _cache_spark_dataset caches them; the fits of fitMultiple in a pool of `parallelism` threads; collectSubModels; numpy's metrics; and the best param map fitted on the whole dataset.
+- copy, and the models' attributes (bestModel, avgMetrics, stdMetrics, validationMetrics, subModels).
+- the persistence of PySpark's Python format (_ValidatorSharedReadWrite), which each of PySpark and this client loads of the other, with persistSubModels.
+- ParamGridBuilder is PySpark's own class.
+
+The core gets the splits, k_fold and train_validation_split.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61708
+APACHE-SPARK-61707,"Add the typed models, summaries, Params API and persistence of the native clustering classes to the Python client",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61707
+APACHE-SPARK-61706,"Add the typed models, summaries, Params API and persistence of the native regression classes to the Python client",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61706
+APACHE-SPARK-61705,"Add PySpark's Pipeline and PipelineModel to the native ML classes, of PySpark's persistence format","The native Pipeline of the Python client (pyspark.ml.connect.Pipeline) holds stage names and does not fit. It should be PySpark's Pipeline and PipelineModel of pyspark.ml.pipeline, natively:
+- stages of any estimator or transformer;
+- the fit of Pipeline._fit and the transform of PipelineModel._transform;
+- PySpark's copy;
+- the persistence of PipelineWriter and PipelineReader in PySpark's Python format: the metadata of DefaultParamsWriter (a text file of one line at <path>/metadata), and the stages at stages/<index>_<uid>. PySpark and this client then load what each other saves.
+The Rust API gets the metadata helpers of that format (save_metadata, load_metadata, stage_path, handle_overwrite), for the validators and OneVsRest to follow.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61705
+APACHE-SPARK-61704,Fix ConstantPropagation propagating an EqualTo with a NULL literal,,,,Open,Spark,SQL,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61704
+APACHE-SPARK-61703,"Complete the decision tree, random forest and gradient-boosted tree classification models of the Rust client to PySpark's API",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61703
+APACHE-SPARK-61702,"Add the typed models of the clustering estimators to the native Rust ML API: their members, summaries and persistence",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61702
+APACHE-SPARK-61701,"Add the typed models of the regression estimators to the native Rust ML API: their members, summaries and persistence",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61701
+APACHE-SPARK-61700,Update addressable gem version to 2.9.2,,,Fixed,Resolved,Spark,Documentation,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61700
+APACHE-SPARK-61699,Complete the LogisticRegression and LinearSVC models of the Rust client to PySpark's API,,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61699
+APACHE-SPARK-61698,"Complete the NaiveBayes, MultilayerPerceptron, FM and OneVsRest models of the Rust client to PySpark's API",,,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61698
+APACHE-SPARK-61697,"Add PySpark's Params API, typed models, summaries and persistence to the native ML classes","The native ML classes of the Python client (pyspark.ml.connect) are to follow the API of pyspark.ml 4.3.0 over Spark Connect, class by class. This adds what each class builds on, and completes LinearSVC and KMeans with their models and summaries as the worked examples:
+- PySpark's Params API (params, getParam, hasParam, isSet, isDefined, hasDefault, getOrDefault, explainParam(s), extractParamMap, set, clear, copy), of PySpark's own Param objects, with the docs, converters and defaults of each official class (captured from pyspark-client 4.3.0), and the defaults of each instance as PySpark keeps them (seed, outputCol, the defaults that a fit copies from the estimator to its model, and those that a load keeps);
+- typed model and summary classes, whose members read the server's model objects;
+- persistence (write/save/read/load, MLWriter, MLReader), fits of param maps and fitMultiple;
+- in the Rust API, ObjectModel, training_summary, summary_transform and evaluated_summary.
+",,Fixed,Resolved,Spark,Connect,,Major,Apache Jira,https://issues.apache.org/jira/browse/SPARK-61697

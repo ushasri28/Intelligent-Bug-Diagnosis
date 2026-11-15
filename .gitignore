@@ -1,0 +1,23 @@
+# Python virtual environments
+venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Local databases
+*.db
+*.sqlite3
+
+# ChromaDB generated files
+knowledge_base/chroma_db/
+
+# Environment variables
+.env
+
+# macOS files
+.DS_Store
+
+# IDE files
+.vscode/

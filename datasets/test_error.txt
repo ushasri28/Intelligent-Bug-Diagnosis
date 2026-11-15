@@ -1,0 +1,17 @@
+ERROR REPORT
+
+Application: Student Management System
+
+Error Type: ZeroDivisionError
+
+Error Message:
+division by zero
+
+Source Code:
+def calculate_average(total, count):
+    return total / count
+
+print(calculate_average(100, 0))
+
+Expected Result:
+The application should handle division by zero.

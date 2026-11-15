@@ -1,0 +1,11 @@
+bug_id,title,description,root_cause,resolution
+BUG001,Division by zero,Application crashes when dividing a number by zero,Denominator is zero,Check denominator before division
+BUG002,Index out of range,Program crashes when accessing an invalid list index,List index exceeds available elements,Validate index before accessing list
+BUG003,Null pointer error,Application fails when accessing an object that is null,Object reference is null,Check object before accessing properties
+BUG004,File not found,Application cannot open the requested file,Incorrect file path,Verify file path and file existence
+BUG005,Type error,Program receives an unexpected data type,Invalid type conversion,Validate and convert input types
+BUG006,Missing key error,Program fails when accessing a missing dictionary key,Requested key does not exist,Check key before accessing dictionary
+BUG007,Infinite loop,Program does not terminate because loop condition remains true,Incorrect loop termination condition,Correct the loop condition
+BUG008,Memory error,Application runs out of available memory,Excessive memory allocation,Optimize memory usage
+BUG009,Connection timeout,Application fails to connect to a remote service,Connection takes longer than allowed,Configure timeout and retry handling
+BUG010,Syntax error,Program fails due to invalid Python syntax,Missing or incorrect syntax,Correct the syntax
