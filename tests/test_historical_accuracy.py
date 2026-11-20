@@ -1,15 +1,14 @@
 
 import pandas as pd
+import pytest
 
+from pathlib import Path
 from agents.triage_agent import TriageAgent
 
 
-DATASET_PATH = "datasets/combined_historical_bugs.csv"
-
-triage_agent = TriageAgent()
+DATASET_PATH = Path("datasets/combined_historical_bugs.csv")
 
 
-# Normalize historical severity labels
 SEVERITY_MAPPING = {
     "critical": "Critical",
     "blocker": "Critical",
@@ -23,7 +22,6 @@ SEVERITY_MAPPING = {
 }
 
 
-# Normalize historical priority labels
 PRIORITY_MAPPING = {
     "blocker": "P1",
     "major": "P2",
@@ -36,6 +34,7 @@ PRIORITY_MAPPING = {
 
 
 def normalize_label(value, mapping):
+
     if pd.isna(value):
         return None
 
@@ -47,17 +46,22 @@ def normalize_label(value, mapping):
     return mapping.get(value)
 
 
-def main():
+def evaluate_dataset():
+
+    if not DATASET_PATH.exists():
+        raise FileNotFoundError(
+            f"Dataset not found: {DATASET_PATH}"
+        )
 
     df = pd.read_csv(DATASET_PATH)
+
+    triage_agent = TriageAgent()
 
     severity_correct = 0
     severity_total = 0
 
     priority_correct = 0
     priority_total = 0
-
-    print("\n===== HISTORICAL DATASET VALIDATION =====")
 
     for _, row in df.iterrows():
 
@@ -71,7 +75,6 @@ def main():
             root_cause
         ])
 
-        # Skip records without useful input
         if not bug_text.strip() or bug_text.strip().lower() == "nan":
             continue
 
@@ -79,51 +82,80 @@ def main():
             error_message=bug_text
         )
 
-        # Severity validation
         expected_severity = normalize_label(
             row.get("severity"),
             SEVERITY_MAPPING
         )
 
         if expected_severity is not None:
+
             severity_total += 1
 
             if prediction["severity"] == expected_severity:
                 severity_correct += 1
 
-        # Priority validation
         expected_priority = normalize_label(
             row.get("priority"),
             PRIORITY_MAPPING
         )
 
         if expected_priority is not None:
+
             priority_total += 1
 
             if prediction["priority"] == expected_priority:
                 priority_correct += 1
 
+    severity_accuracy = (
+        severity_correct / severity_total * 100
+        if severity_total else 0
+    )
+
+    priority_accuracy = (
+        priority_correct / priority_total * 100
+        if priority_total else 0
+    )
+
+    return {
+        "dataset_records": len(df),
+        "severity_correct": severity_correct,
+        "severity_total": severity_total,
+        "severity_accuracy": severity_accuracy,
+        "priority_correct": priority_correct,
+        "priority_total": priority_total,
+        "priority_accuracy": priority_accuracy
+    }
+
+
+def test_historical_dataset_accuracy():
+
+    results = evaluate_dataset()
+
+    assert results["dataset_records"] > 0
+    assert results["severity_total"] > 0
+    assert results["priority_total"] > 0
+
+    assert 0 <= results["severity_accuracy"] <= 100
+    assert 0 <= results["priority_accuracy"] <= 100
+
+
+def main():
+
+    results = evaluate_dataset()
+
+    print("\n===== HISTORICAL DATASET VALIDATION =====")
+
     print("\n===== RESULTS =====")
 
-    if severity_total:
-        severity_accuracy = severity_correct / severity_total * 100
+    print(
+        f"Severity Accuracy: {results['severity_accuracy']:.2f}% "
+        f"({results['severity_correct']}/{results['severity_total']})"
+    )
 
-        print(
-            f"Severity Accuracy: {severity_accuracy:.2f}% "
-            f"({severity_correct}/{severity_total})"
-        )
-    else:
-        print("No valid severity labels found.")
-
-    if priority_total:
-        priority_accuracy = priority_correct / priority_total * 100
-
-        print(
-            f"Priority Accuracy: {priority_accuracy:.2f}% "
-            f"({priority_correct}/{priority_total})"
-        )
-    else:
-        print("No valid priority labels found.")
+    print(
+        f"Priority Accuracy: {results['priority_accuracy']:.2f}% "
+        f"({results['priority_correct']}/{results['priority_total']})"
+    )
 
     print("\nValidation completed.")
 

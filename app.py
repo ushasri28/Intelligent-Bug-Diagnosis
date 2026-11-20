@@ -225,9 +225,15 @@ def load_orchestrator():
     return BugOrchestrator()
 
 
+
+
+
+
 def search_similar_bugs(query):
 
-    if not query.strip():
+    import re
+
+    if not query or not query.strip():
         return []
 
     model = load_model()
@@ -236,13 +242,65 @@ def search_similar_bugs(query):
     if collection.count() == 0:
         return []
 
+    # Detect exception type
+    exception_match = re.search(
+        r"\b([A-Za-z_][A-Za-z0-9_]*(?:Error|Exception))\b",
+        query
+    )
+
+    query_exception = (
+        exception_match.group(1)
+        if exception_match
+        else "Unknown"
+    )
+
+    # Map exception to historical bug category
+    category_mapping = {
+        "TypeError": "Type error",
+        "SyntaxError": "Syntax error",
+        "IndexError": "Index out of range",
+        "ZeroDivisionError": "Division by zero",
+        "FileNotFoundError": "File not found",
+        "KeyError": "Missing key error",
+        "MemoryError": "Memory error",
+        "ConnectionError": "Connection timeout"
+    }
+
+    expected_category = category_mapping.get(
+        query_exception,
+        None
+    )
+
+    # Extract actual error message
+    error_lines = [
+        line.strip()
+        for line in query.splitlines()
+        if re.search(
+            r"\b[A-Za-z_][A-Za-z0-9_]*(?:Error|Exception):",
+            line
+        )
+    ]
+
+    error_message = (
+        error_lines[-1]
+        if error_lines
+        else query[:500]
+    )
+
+    search_text = (
+        f"Exception Type: {query_exception}. "
+        f"Bug Category: {expected_category or 'Unknown'}. "
+        f"Error: {error_message}"
+    )
+
     embedding = model.encode(
-        [query]
+        [search_text],
+        normalize_embeddings=True
     ).tolist()
 
     results = collection.query(
         query_embeddings=embedding,
-        n_results=min(3, collection.count()),
+        n_results=min(20, collection.count()),
         include=[
             "documents",
             "metadatas",
@@ -255,35 +313,72 @@ def search_similar_bugs(query):
     for i in range(len(results["ids"][0])):
 
         metadata = results["metadatas"][0][i] or {}
+        document = results["documents"][0][i] or ""
 
-        distance = results["distances"][0][i]
+        distance = float(results["distances"][0][i])
+
         similarity = max(
             0.0,
-            min(100.0, (1.0 - float(distance)) * 100.0)
+            min(100.0, (1.0 - distance) * 100.0)
         )
 
-        # Ignore weak historical matches
+        historical_exception = metadata.get(
+            "exception_type",
+            "Unknown"
+        )
+
+        # Validate historical exception compatibility
+        if query_exception != "Unknown":
+
+            if historical_exception != "Unknown":
+
+                if historical_exception.lower() != query_exception.lower():
+                    continue
+
+            elif not expected_category:
+                # Do not show unclassified records
+                # for unsupported exception types.
+                continue
+
+        # Category matching
+        category_match = False
+
+        if expected_category:
+            category_match = (
+                expected_category.lower() in document.lower()
+            )
+
+        # Reject unrelated records when category is known
+        if expected_category and not category_match:
+            continue
+
+        # Minimum semantic similarity
         if similarity < 40:
             continue
 
         similar_bugs.append({
             "bug_id": results["ids"][0][i],
-            "details": results["documents"][0][i],
-
+            "details": document,
             "root_cause": metadata.get(
-                "root_cause", "Not available"
+                "root_cause",
+                "Not available"
             ),
-
             "resolution": metadata.get(
-                "resolution", "Not available"
+                "resolution",
+                "Not available"
             ),
-
-            "distance": distance,
-
+            "exception_type": historical_exception,
+            "distance": round(distance, 4),
             "similarity": round(similarity, 2)
         })
 
-    return similar_bugs
+    similar_bugs.sort(
+        key=lambda bug: bug["similarity"],
+        reverse=True
+    )
+
+    return similar_bugs[:3]
+
 
 
 # ==================================================

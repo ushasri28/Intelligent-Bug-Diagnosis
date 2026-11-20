@@ -1,52 +1,44 @@
 
+import pytest
+
 from agents.triage_agent import TriageAgent
 
 
-# Initialize Triage Agent
-agent = TriageAgent()
+@pytest.mark.parametrize(
+    "name, error, expected_severity",
+    [
+        (
+            "Critical Database Failure",
+            "Database corruption detected. System crash.",
+            "Critical"
+        ),
+        (
+            "High Server Error",
+            "Server connection refused. Service unavailable.",
+            "High"
+        ),
+        (
+            "Medium Python Error",
+            "TypeError: unsupported operand type.",
+            "Medium"
+        ),
+        (
+            "Low Warning",
+            "Deprecated warning in the interface.",
+            "Low"
+        )
+    ]
+)
+def test_triage_severity(name, error, expected_severity):
 
-
-# Sample bug reports
-test_cases = [
-    {
-        "name": "Critical Database Failure",
-        "error": "Database corruption detected. System crash.",
-        "expected_severity": "Critical"
-    },
-    {
-        "name": "High Server Error",
-        "error": "Server connection refused. Service unavailable.",
-        "expected_severity": "High"
-    },
-    {
-        "name": "Medium Python Error",
-        "error": "TypeError: unsupported operand type.",
-        "expected_severity": "Medium"
-    },
-    {
-        "name": "Low Warning",
-        "error": "Deprecated warning in the interface.",
-        "expected_severity": "Low"
-    }
-]
-
-
-# Run tests
-for test in test_cases:
+    agent = TriageAgent()
 
     result = agent.analyze(
-        error_message=test["error"]
+        error_message=error
     )
 
-    print("\nTest:", test["name"])
-    print("Expected:", test["expected_severity"])
-    print("Predicted:", result["severity"])
-    print("Priority:", result["priority"])
-    print("Component:", result["affected_component"])
-    print("Confidence:", result["confidence"])
-    print("Reasoning:", result["reasoning"])
-
-    if result["severity"] == test["expected_severity"]:
-        print("Status: PASSED")
-    else:
-        print("Status: FAILED")
+    assert result["severity"] == expected_severity
+    assert result["priority"]
+    assert result["affected_component"] is not None
+    assert 0 <= result["confidence"] <= 1
+    assert result["reasoning"]

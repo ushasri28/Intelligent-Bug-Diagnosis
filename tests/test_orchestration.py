@@ -1,33 +1,36 @@
 
 from agents.orchestrator import BugOrchestrator
 
-orchestrator = BugOrchestrator()
 
-result = orchestrator.analyze_bug(
-    error_message="TypeError: unsupported operand type",
-    source_code='result = "10" + 5',
-    log_text='''Traceback (most recent call last):
+def test_multi_agent_orchestration():
+
+    orchestrator = BugOrchestrator()
+
+    result = orchestrator.analyze_bug(
+        error_message="TypeError: unsupported operand type",
+        source_code='result = "10" + 5',
+        log_text='''Traceback (most recent call last):
   File "app.py", line 15, in calculate
     result = "10" + 5
 TypeError: unsupported operand type(s)'''
-)
+    )
 
-print("\n===== MULTI-AGENT ANALYSIS =====")
+    # Validate overall orchestration
+    assert result["status"] == "completed"
 
-print("\nTRIAGE AGENT")
-for key, value in result["triage_analysis"].items():
-    print(key, ":", value)
+    # Validate Triage Agent
+    triage = result["triage_analysis"]
 
-print("\nLOG ANALYSIS AGENT")
-for key, value in result["log_analysis"].items():
-    print(key, ":", value)
+    assert triage["severity"] == "Medium"
+    assert triage["priority"]
+    assert triage["affected_component"] is not None
 
-print("\nORCHESTRATOR STATUS:", result["status"])
+    # Validate Log Analysis Agent
+    log = result["log_analysis"]
 
-# Validate both agents
-assert result["triage_analysis"]["severity"] == "Medium"
-assert result["log_analysis"]["exception_type"] == "TypeError"
-assert result["log_analysis"]["failure_point"]["file"] == "app.py"
-assert result["status"] == "completed"
+    assert log["exception_type"] == "TypeError"
+    assert log["failure_point"]["file"] == "app.py"
+    assert log["failure_point"]["line"] == 15
 
-print("\nTEST STATUS: PASSED")
+    # Validate source code
+    assert result["source_code"] == 'result = "10" + 5'
