@@ -68,40 +68,6 @@ FileNotFoundError: file not found''',
 ]
 
 
-@pytest.mark.parametrize("case", TRIAGE_CASES, ids=lambda case: case["name"])
-def test_agent_triage_accuracy(case):
-
-    agent = TriageAgent()
-
-    result = agent.analyze(
-        error_message=case["error"]
-    )
-
-    assert result["severity"] == case["severity"]
-    assert result["priority"] == case["priority"]
-    assert result["affected_component"] == case["component"]
-
-
-@pytest.mark.parametrize("case", LOG_CASES, ids=lambda case: case["name"])
-def test_agent_log_analysis_accuracy(case):
-
-    agent = LogAnalysisAgent()
-
-    result = agent.analyze(case["log"])
-
-    assert result["exception_type"] == case["name"]
-    assert result["failure_point"]["file"] == case["file"]
-    assert result["failure_point"]["line"] == case["line"]
-
-
-def calculate_accuracy(correct, total):
-
-    if total == 0:
-        return 0.0
-
-    return round(correct / total * 100, 2)
-
-
 def evaluate_agent_accuracy():
 
     triage_agent = TriageAgent()
@@ -143,31 +109,65 @@ def evaluate_agent_accuracy():
             result["failure_point"].get("line") == case["line"]
         )
 
+    def accuracy(correct, total):
+        return round(correct / total * 100, 2) if total else 0
+
     return {
-        "severity_accuracy": calculate_accuracy(
-            severity_correct, len(TRIAGE_CASES)
-        ),
-        "priority_accuracy": calculate_accuracy(
-            priority_correct, len(TRIAGE_CASES)
-        ),
-        "component_accuracy": calculate_accuracy(
-            component_correct, len(TRIAGE_CASES)
-        ),
-        "exception_accuracy": calculate_accuracy(
-            exception_correct, len(LOG_CASES)
-        ),
-        "file_accuracy": calculate_accuracy(
-            file_correct, len(LOG_CASES)
-        ),
-        "line_accuracy": calculate_accuracy(
-            line_correct, len(LOG_CASES)
-        )
+        "severity_accuracy": accuracy(severity_correct, len(TRIAGE_CASES)),
+        "priority_accuracy": accuracy(priority_correct, len(TRIAGE_CASES)),
+        "component_accuracy": accuracy(component_correct, len(TRIAGE_CASES)),
+        "exception_accuracy": accuracy(exception_correct, len(LOG_CASES)),
+        "file_accuracy": accuracy(file_correct, len(LOG_CASES)),
+        "line_accuracy": accuracy(line_correct, len(LOG_CASES))
     }
+
+
+# Pytest: four triage test cases
+@pytest.mark.parametrize("case", TRIAGE_CASES, ids=lambda c: c["name"])
+def test_triage_agent_accuracy(case):
+
+    agent = TriageAgent()
+
+    result = agent.analyze(error_message=case["error"])
+
+    assert result["severity"] == case["severity"]
+    assert result["priority"] == case["priority"]
+    assert result["affected_component"] == case["component"]
+
+
+# Pytest: three log analysis test cases
+@pytest.mark.parametrize("case", LOG_CASES, ids=lambda c: c["name"])
+def test_log_analysis_accuracy(case):
+
+    agent = LogAnalysisAgent()
+
+    result = agent.analyze(case["log"])
+
+    assert result["exception_type"] == case["name"]
+    assert result["failure_point"].get("file") == case["file"]
+    assert result["failure_point"].get("line") == case["line"]
 
 
 def test_agent_accuracy_metrics():
 
     results = evaluate_agent_accuracy()
 
-    for accuracy in results.values():
-        assert 0 <= accuracy <= 100
+    for value in results.values():
+        assert 0 <= value <= 100
+
+
+# Standalone execution
+def main():
+
+    results = evaluate_agent_accuracy()
+
+    print("\n===== AGENT ACCURACY RESULTS =====")
+
+    for metric, value in results.items():
+        print(f"{metric.replace('_', ' ').title()}: {value}%")
+
+    print("\nAgent accuracy evaluation completed.")
+
+
+if __name__ == "__main__":
+    main()
