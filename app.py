@@ -3,40 +3,138 @@ import streamlit as st
 import sqlite3
 import os
 import uuid
-from datetime import datetime
 import chromadb
-from sentence_transformers import SentenceTransformer
+import pandas as pd
 
-# Application configuration
+from datetime import datetime
+from sentence_transformers import SentenceTransformer
+from agents.orchestrator import BugOrchestrator
+
+
+# ==================================================
+# 1. PAGE CONFIGURATION
+# ==================================================
+
 st.set_page_config(
     page_title="Intelligent Bug Diagnosis Platform",
     page_icon="🐞",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
-
-# Database paths
-os.makedirs("database", exist_ok=True)
 
 SQLITE_PATH = "database/bug_history.db"
 CHROMA_PATH = "knowledge_base/chroma_db"
 
-
-# Load embedding model only once
-@st.cache_resource
-def load_model():
-    return SentenceTransformer("all-MiniLM-L6-v2")
+os.makedirs("database", exist_ok=True)
 
 
-# Connect to ChromaDB
-@st.cache_resource
-def load_collection():
-    client = chromadb.PersistentClient(path=CHROMA_PATH)
-    return client.get_collection(name="historical_bugs")
+# ==================================================
+# 2. LIGHT THEME - CUSTOM CSS
+# ==================================================
+
+st.markdown("""
+<style>
+
+.stApp {
+    background-color: #f5f7fb;
+    color: #1e293b;
+}
+
+[data-testid="stSidebar"] {
+    background-color: #ffffff;
+    border-right: 1px solid #e2e8f0;
+}
+
+[data-testid="stSidebar"] * {
+    color: #1e293b;
+}
+
+.main-title {
+    font-size: 32px;
+    font-weight: 800;
+    color: #172554;
+}
+
+.subtitle {
+    color: #64748b;
+    font-size: 14px;
+}
+
+.metric-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    padding: 22px;
+    border-radius: 14px;
+    min-height: 125px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.metric-label {
+    color: #64748b;
+    font-size: 14px;
+}
+
+.metric-value {
+    color: #1e3a8a;
+    font-size: 30px;
+    font-weight: 800;
+    margin-top: 8px;
+}
+
+.section-title {
+    font-size: 22px;
+    font-weight: 700;
+    color: #172554;
+    margin-top: 15px;
+}
+
+div.stButton > button {
+    background-color: #2563eb;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-weight: 600;
+    padding: 9px 20px;
+}
+
+div.stButton > button:hover {
+    background-color: #1d4ed8;
+    color: white;
+}
+
+div[data-testid="stExpander"] {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+[data-testid="stMetric"] {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    padding: 15px;
+    border-radius: 10px;
+}
+
+div[data-testid="stDataFrame"] {
+    background-color: #ffffff;
+    border-radius: 10px;
+}
+
+</style>
+""", unsafe_allow_html=True)
 
 
-# Database initialization
+# ==================================================
+# 3. DATABASE FUNCTIONS
+# ==================================================
+
+def get_connection():
+    return sqlite3.connect(SQLITE_PATH)
+
+
 def initialize_database():
-    conn = sqlite3.connect(SQLITE_PATH)
+
+    conn = get_connection()
 
     conn.execute("""
         CREATE TABLE IF NOT EXISTS bug_reports (
@@ -53,12 +151,15 @@ def initialize_database():
     conn.close()
 
 
-# Save a bug report
 def save_bug(error, code, file_name, file_content):
-    bug_id = str(uuid.uuid4())[:8]
-    submitted_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    conn = sqlite3.connect(SQLITE_PATH)
+    bug_id = str(uuid.uuid4())[:8]
+
+    submitted_at = datetime.now().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+    conn = get_connection()
 
     conn.execute("""
         INSERT INTO bug_reports
@@ -78,155 +179,949 @@ def save_bug(error, code, file_name, file_content):
     return bug_id, submitted_at
 
 
-# Search for similar historical bugs
+def get_bug_history():
+
+    conn = get_connection()
+
+    records = conn.execute("""
+        SELECT bug_id, error_message, source_code,
+               file_name, file_content, submitted_at
+        FROM bug_reports
+        ORDER BY submitted_at DESC
+    """).fetchall()
+
+    conn.close()
+
+    return records
+
+
+# ==================================================
+# 4. AI MODEL AND CHROMADB
+# ==================================================
+
+@st.cache_resource
+def load_model():
+
+    return SentenceTransformer(
+        "all-MiniLM-L6-v2"
+    )
+
+
+@st.cache_resource
+def load_collection():
+
+    client = chromadb.PersistentClient(
+        path=CHROMA_PATH
+    )
+
+    return client.get_collection(
+        name="historical_bugs"
+    )
+
+
+@st.cache_resource
+def load_orchestrator():
+
+    return BugOrchestrator()
+
+
 def search_similar_bugs(query):
+
+    if not query.strip():
+        return []
+
     model = load_model()
     collection = load_collection()
 
     if collection.count() == 0:
         return []
 
-    embedding = model.encode([query]).tolist()
+    embedding = model.encode(
+        [query]
+    ).tolist()
 
     results = collection.query(
         query_embeddings=embedding,
         n_results=min(3, collection.count()),
-        include=["documents", "metadatas", "distances"]
+        include=[
+            "documents",
+            "metadatas",
+            "distances"
+        ]
     )
 
     similar_bugs = []
 
     for i in range(len(results["ids"][0])):
+
+        metadata = results["metadatas"][0][i] or {}
+
+        distance = results["distances"][0][i]
+        similarity = max(
+            0.0,
+            min(100.0, (1.0 - float(distance)) * 100.0)
+        )
+
+        # Ignore weak historical matches
+        if similarity < 40:
+            continue
+
         similar_bugs.append({
             "bug_id": results["ids"][0][i],
             "details": results["documents"][0][i],
-            "root_cause": results["metadatas"][0][i]["root_cause"],
-            "resolution": results["metadatas"][0][i]["resolution"],
-            "distance": results["distances"][0][i]
+
+            "root_cause": metadata.get(
+                "root_cause", "Not available"
+            ),
+
+            "resolution": metadata.get(
+                "resolution", "Not available"
+            ),
+
+            "distance": distance,
+
+            "similarity": round(similarity, 2)
         })
 
     return similar_bugs
 
 
-# Initialize database
+# ==================================================
+# 5. INITIALIZE APPLICATION
+# ==================================================
+
 initialize_database()
 
+if "diagnosis_results" not in st.session_state:
+    st.session_state.diagnosis_results = None
 
-# Application interface
-st.title("🐞 Intelligent Bug Diagnosis Platform")
+if "last_bug" not in st.session_state:
+    st.session_state.last_bug = None
 
-st.write(
-    "An AI-assisted platform for identifying software bugs "
-    "and recommending possible solutions."
+
+# ==================================================
+# 6. SIDEBAR NAVIGATION
+# ==================================================
+
+with st.sidebar:
+
+    st.markdown("## 🐞 Bug Intelligence")
+
+    st.caption("AI-Assisted Software Debugging")
+
+    st.divider()
+
+    page = st.radio(
+        "NAVIGATION",
+        [
+            "Overview",
+            "Submit Bug",
+            "Bug Diagnosis",
+            "Knowledge Base",
+            "Bug History"
+        ],
+        label_visibility="collapsed"
+    )
+
+    st.divider()
+
+    st.markdown("### SYSTEM STATUS")
+
+    st.success("Application Active")
+
+    st.info("SQLite Database Connected")
+
+    st.caption("Version 2.0 | Development Preview")
+
+
+# ==================================================
+# 7. HEADER
+# ==================================================
+
+st.markdown(
+    '<div class="main-title">'
+    'Intelligent Bug Diagnosis Platform'
+    '</div>',
+    unsafe_allow_html=True
+)
+
+st.markdown(
+    '<div class="subtitle">'
+    'Analyze software errors, discover root causes, '
+    'and retrieve solutions from historical bug records.'
+    '</div>',
+    unsafe_allow_html=True
 )
 
 st.divider()
 
-st.subheader("Bug Submission")
 
-error = st.text_area(
-    "Enter Error Message",
-    placeholder="Example: IndexError: list index out of range"
-)
+# ==================================================
+# 8. OVERVIEW PAGE
+# ==================================================
 
-code = st.text_area(
-    "Paste Your Source Code",
-    placeholder="Paste your problematic code here..."
-)
+if page == "Overview":
 
-uploaded_file = st.file_uploader(
-    "Upload Error Log or Bug Report",
-    type=["txt", "log", "py", "json"]
-)
+    records = get_bug_history()
+
+    total_bugs = len(records)
+
+    try:
+        collection = load_collection()
+        knowledge_count = collection.count()
+
+    except Exception:
+        knowledge_count = 0
+
+    st.markdown(
+        '<div class="section-title">'
+        'Dashboard Overview'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    st.write(
+        "Monitor your bug reports, agent-based analysis, "
+        "and historical knowledge base."
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+
+        st.markdown(f"""
+        <div class="metric-card">
+            <div class="metric-label">
+                Total Bugs Submitted
+            </div>
+            <div class="metric-value">
+                {total_bugs}
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with col2:
+
+        st.markdown(f"""
+        <div class="metric-card">
+            <div class="metric-label">
+                Historical Bugs Indexed
+            </div>
+            <div class="metric-value">
+                {knowledge_count}
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with col3:
+
+        st.markdown("""
+        <div class="metric-card">
+            <div class="metric-label">
+                Multi-Agent Diagnosis
+            </div>
+            <div class="metric-value">
+                Active
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.write("")
+
+    left, right = st.columns([1.4, 1])
+
+    with left:
+
+        st.markdown("### Recent Bug Submissions")
+
+        if records:
+
+            for record in records[:5]:
+
+                with st.container(border=True):
+
+                    st.markdown(
+                        f"**Bug ID:** `{record[0]}`"
+                    )
+
+                    st.write(
+                        record[1] or
+                        "No error message provided"
+                    )
+
+                    st.caption(record[5])
+
+        else:
+
+            st.info("No bug submissions yet.")
+
+    with right:
+
+        st.markdown("### Platform Modules")
+
+        st.markdown("""
+        - 📝 Bug Submission
+        - 🧭 Triage Agent
+        - 📋 Log Analysis Agent
+        - 🔗 Multi-Agent Orchestrator
+        - 🔍 Historical Bug Search
+        - 🗄️ SQLite Bug History
+        - 📊 ChromaDB Knowledge Base
+        """)
+
+        st.markdown("### Technology Stack")
+
+        st.caption(
+            "Python | Streamlit | SQLite | ChromaDB | "
+            "Sentence Transformers | Rule-Based Agents"
+        )
 
 
-# Submit report
-if st.button("Submit Bug", type="primary"):
+# ==================================================
+# 9. SUBMIT BUG PAGE
+# ==================================================
 
-    if error.strip() or code.strip() or uploaded_file:
+elif page == "Submit Bug":
 
-        file_name = ""
-        file_content = ""
+    st.markdown(
+        '<div class="section-title">'
+        'Submit a New Bug'
+        '</div>',
+        unsafe_allow_html=True
+    )
 
-        if uploaded_file:
-            file_name = uploaded_file.name
-            file_content = uploaded_file.getvalue().decode(
-                "utf-8", errors="replace"
+    st.write(
+        "Provide the error message, source code, or an error log "
+        "to run the Triage Agent, Log Analysis Agent, "
+        "and historical bug search."
+    )
+
+    with st.form("bug_submission_form"):
+
+        error = st.text_area(
+            "Error Message",
+            placeholder=(
+                "Example: IndexError: list index out of range"
+            ),
+            height=120
+        )
+
+        code = st.text_area(
+            "Source Code",
+            placeholder=(
+                "Paste your problematic source code here..."
+            ),
+            height=220
+        )
+
+        uploaded_file = st.file_uploader(
+            "Upload Error Log or Bug Report",
+            type=["txt", "log", "py", "json"]
+        )
+
+        submitted = st.form_submit_button(
+            "🔍 Submit and Analyze Bug",
+            type="primary",
+            use_container_width=True
+        )
+
+    if submitted:
+
+        if error.strip() or code.strip() or uploaded_file:
+
+            file_name = ""
+            file_content = ""
+
+            if uploaded_file:
+
+                file_name = uploaded_file.name
+
+                file_content = uploaded_file.getvalue().decode(
+                    "utf-8",
+                    errors="replace"
+                )
+
+            # Save bug report in SQLite
+            bug_id, submitted_at = save_bug(
+                error,
+                code,
+                file_name,
+                file_content
             )
 
-        bug_id, submitted_at = save_bug(
-            error,
-            code,
-            file_name,
-            file_content
-        )
+            query_parts = [
+                error.strip(),
+                code.strip(),
+                file_content.strip()
+            ]
 
-        st.success("Bug report submitted successfully!")
+            query = "\n".join(
+                part for part in query_parts if part
+            )
 
-        st.write("**Bug ID:**", bug_id)
-        st.write("**Submitted At:**", submitted_at)
+            st.session_state.last_bug = {
+                "bug_id": bug_id,
+                "submitted_at": submitted_at,
+                "query": query
+            }
 
-        # Build search query from submitted information
-        query_parts = [
-            error.strip(),
-            code.strip(),
-            file_content.strip()
-        ]
+            with st.spinner(
+                "Running agents and searching historical bug records..."
+            ):
 
-        query = "\n".join(part for part in query_parts if part)
+                # Run both agents through the orchestrator
+                try:
 
-        # Find similar historical bugs
-        st.divider()
-        st.subheader("Similar Historical Bugs")
+                    orchestrator = load_orchestrator()
 
-        try:
-            with st.spinner("Searching historical bug records..."):
-                similar_bugs = search_similar_bugs(query)
+                    agent_analysis = orchestrator.analyze_bug(
+                        error_message=error,
+                        source_code=code,
+                        file_content=file_content,
+                        log_text=file_content or error
+                    )
 
-            if similar_bugs:
-                st.success("Similar bugs found!")
+                except Exception as e:
 
-                for bug in similar_bugs:
-                    with st.expander(
-                        f"{bug['bug_id']} - Distance: {bug['distance']:.4f}"
-                    ):
-                        st.write("**Bug Details:**", bug["details"])
-                        st.write("**Root Cause:**", bug["root_cause"])
-                        st.write("**Suggested Resolution:**", bug["resolution"])
+                    agent_analysis = {
+                        "status": "failed",
+
+                        "triage_analysis": {
+                            "status": "failed",
+                            "error": str(e)
+                        },
+
+                        "log_analysis": {
+                            "status": "failed",
+                            "error": str(e)
+                        },
+
+                        "source_code": code
+                    }
+
+                # Search historical bugs
+                try:
+
+                    similar_bugs = search_similar_bugs(query)
+
+                    search_error = None
+
+                except Exception as e:
+
+                    similar_bugs = []
+
+                    search_error = str(e)
+
+                # Store all results
+                st.session_state.diagnosis_results = {
+                    "bug_id": bug_id,
+                    "agent_analysis": agent_analysis,
+                    "similar_bugs": similar_bugs,
+                    "search_error": search_error
+                }
+
+            st.success(
+                "Bug report submitted and analysis completed!"
+            )
+
+            st.markdown(
+                f"**Bug ID:** `{bug_id}`"
+            )
+
+            st.markdown(
+                f"**Submitted At:** {submitted_at}"
+            )
+
+            if agent_analysis.get("status") == "completed":
+
+                st.success(
+                    "Both agents completed their analysis."
+                )
+
+            elif agent_analysis.get("status") == "partial":
+
+                st.warning(
+                    "The analysis completed partially."
+                )
 
             else:
-                st.info("No historical bug records are available.")
 
-        except Exception as e:
-            st.error("Unable to search the historical knowledge base.")
-            st.caption(str(e))
+                st.warning(
+                    "Agent analysis could not be completed."
+                )
+
+            st.info(
+                "Open the Bug Diagnosis page to view the agent results "
+                "and similar historical bugs."
+            )
+
+        else:
+
+            st.warning(
+                "Please enter an error message, paste source code, "
+                "or upload a file."
+            )
+
+
+# ==================================================
+# 10. BUG DIAGNOSIS PAGE
+# ==================================================
+
+elif page == "Bug Diagnosis":
+
+    st.markdown(
+        '<div class="section-title">'
+        'Bug Diagnosis Center'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    results = st.session_state.diagnosis_results
+
+    if results:
+
+        st.markdown(
+            f"**Analyzed Bug ID:** `{results['bug_id']}`"
+        )
+
+        agent_analysis = results.get(
+            "agent_analysis", {}
+        )
+
+        triage = agent_analysis.get(
+            "triage_analysis", {}
+        )
+
+        log_analysis = agent_analysis.get(
+            "log_analysis", {}
+        )
+
+        st.markdown("## Multi-Agent Analysis")
+
+        status = agent_analysis.get(
+            "status", "unknown"
+        )
+
+        if status == "completed":
+
+            st.success("Orchestrator Status: Completed")
+
+        elif status == "partial":
+
+            st.warning("Orchestrator Status: Partial")
+
+        else:
+
+            st.error("Orchestrator Status: Failed")
+
+        # ------------------------------------------
+        # TRIAGE AGENT RESULTS
+        # ------------------------------------------
+
+        st.markdown("### 🧭 Triage Agent")
+
+        if triage.get("status") == "failed" or "error" in triage:
+
+            st.error(
+                "Triage Agent failed: "
+                + str(triage.get("error", "Unknown error"))
+            )
+
+        elif triage:
+
+            c1, c2, c3 = st.columns(3)
+
+            with c1:
+
+                st.metric(
+                    "Severity",
+                    triage.get("severity", "Unknown")
+                )
+
+            with c2:
+
+                st.metric(
+                    "Priority",
+                    triage.get("priority", "Unknown")
+                )
+
+            with c3:
+
+                st.metric(
+                    "Affected Component",
+                    triage.get("affected_component", "Unknown")
+                )
+
+            confidence = triage.get("confidence", 0)
+
+            st.write(
+                f"**Confidence score:** {confidence:.2f}"
+            )
+
+            st.progress(
+                max(0.0, min(1.0, float(confidence)))
+            )
+
+            st.write(
+                "**Reasoning:**",
+                triage.get("reasoning", "Not available")
+            )
+
+        else:
+
+            st.info("No triage result is available.")
+
+        st.divider()
+
+        # ------------------------------------------
+        # LOG ANALYSIS AGENT RESULTS
+        # ------------------------------------------
+
+        st.markdown("### 📋 Log Analysis Agent")
+
+        if (
+            log_analysis.get("status") == "failed"
+            or "error" in log_analysis
+        ):
+
+            st.error(
+                "Log Analysis Agent failed: "
+                + str(log_analysis.get("error", "Unknown error"))
+            )
+
+        elif log_analysis:
+
+            st.write(
+                "**Exception Type:**",
+                log_analysis.get("exception_type", "Unknown")
+            )
+
+            st.write(
+                "**Error Message:**",
+                log_analysis.get("error_message", "Not available")
+            )
+
+            failure_point = log_analysis.get(
+                "failure_point", {}
+            )
+
+            st.markdown("**Failure Point**")
+
+            if failure_point:
+
+                st.write(
+                    f"File: `{failure_point.get('file', 'Unknown')}`"
+                )
+
+                st.write(
+                    f"Line: `{failure_point.get('line', 'Unknown')}`"
+                )
+
+                st.write(
+                    f"Method: `{failure_point.get('method', 'Unknown')}`"
+                )
+
+            else:
+
+                st.info(
+                    "Failure point could not be extracted."
+                )
+
+            st.markdown("**Probable Code Path**")
+
+            code_path = log_analysis.get(
+                "code_path", []
+            )
+
+            if code_path:
+
+                for entry in code_path:
+                    st.code(entry)
+
+            else:
+
+                st.write("No stack-trace entries found.")
+
+            log_confidence = log_analysis.get(
+                "confidence", 0
+            )
+
+            st.write(
+                f"**Confidence score:** {log_confidence:.2f}"
+            )
+
+            st.progress(
+                max(0.0, min(1.0, float(log_confidence)))
+            )
+
+        else:
+
+            st.info(
+                "No log analysis result is available."
+            )
+
+        st.divider()
+
+        # ------------------------------------------
+        # SIMILAR HISTORICAL BUGS
+        # ------------------------------------------
+
+        st.markdown("## Similar Historical Bugs")
+
+        if results.get("search_error"):
+
+            st.error(
+                "Historical knowledge base search failed."
+            )
+
+            st.caption(results["search_error"])
+
+        similar_bugs = results.get(
+            "similar_bugs", []
+        )
+
+        if similar_bugs:
+
+            st.success(
+                f"Found {len(similar_bugs)} similar historical bug records."
+            )
+
+            for index, bug in enumerate(
+                similar_bugs, start=1
+            ):
+
+                with st.expander(
+                    f"Match {index} | Bug ID: {bug['bug_id']} | "
+                    f"Similarity: {bug['similarity']:.1f}%",
+                    expanded=(index == 1)
+                ):
+
+                    st.markdown("**Bug Details**")
+
+                    st.write(bug["details"])
+
+                    st.markdown("**Possible Root Cause**")
+
+                    st.write(bug["root_cause"])
+
+                    st.markdown("**Suggested Resolution**")
+
+                    st.write(bug["resolution"])
+
+                    st.progress(
+                        bug["similarity"] / 100
+                    )
+
+                    st.caption(
+                        f"Vector distance: {bug['distance']:.4f}"
+                    )
+
+        else:
+
+            st.info(
+                "No similar historical bugs were found."
+            )
 
     else:
-        st.warning(
-            "Please enter an error message, paste source code, "
-            "or upload a file."
+
+        st.info(
+            "No diagnosis is available yet. Submit a bug first."
         )
 
 
-# Display previous submissions
+# ==================================================
+# 11. KNOWLEDGE BASE PAGE
+# ==================================================
+
+elif page == "Knowledge Base":
+
+    st.markdown(
+        '<div class="section-title">'
+        'Historical Knowledge Base'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    st.write(
+        "Explore historical bug records indexed in ChromaDB."
+    )
+
+    try:
+
+        collection = load_collection()
+
+        total = collection.count()
+
+        st.metric(
+            "Total Historical Bug Records",
+            total
+        )
+
+        if total > 0:
+
+            data = collection.get(
+                limit=min(total, 50),
+                include=[
+                    "documents",
+                    "metadatas"
+                ]
+            )
+
+            rows = []
+
+            for i, bug_id in enumerate(data["ids"]):
+
+                metadata = data["metadatas"][i] or {}
+
+                rows.append({
+                    "Bug ID": bug_id,
+
+                    "Title": metadata.get(
+                        "title", "Not available"
+                    ),
+
+                    "Root Cause": metadata.get(
+                        "root_cause", "Not available"
+                    ),
+
+                    "Resolution": metadata.get(
+                        "resolution", "Not available"
+                    )
+                })
+
+            df = pd.DataFrame(rows)
+
+            search_text = st.text_input(
+                "Search historical bug records"
+            )
+
+            if search_text:
+
+                mask = df.astype(str).apply(
+                    lambda column: column.str.contains(
+                        search_text,
+                        case=False,
+                        na=False
+                    )
+                ).any(axis=1)
+
+                df = df[mask]
+
+            st.dataframe(
+                df,
+                use_container_width=True,
+                hide_index=True
+            )
+
+            st.caption(
+                "Showing up to 50 historical records."
+            )
+
+        else:
+
+            st.warning(
+                "The historical knowledge base is empty."
+            )
+
+    except Exception as e:
+
+        st.error(
+            "Unable to connect to the historical knowledge base."
+        )
+
+        st.caption(str(e))
+
+
+# ==================================================
+# 12. BUG HISTORY PAGE
+# ==================================================
+
+elif page == "Bug History":
+
+    st.markdown(
+        '<div class="section-title">'
+        'Bug Submission History'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    records = get_bug_history()
+
+    if records:
+
+        st.metric(
+            "Total Submitted Reports",
+            len(records)
+        )
+
+        search_id = st.text_input(
+            "Search by Bug ID or Error Message"
+        )
+
+        for record in records:
+
+            bug_id = record[0]
+
+            error_message = (
+                record[1] or "No error message"
+            )
+
+            source_code = record[2] or ""
+
+            file_name = (
+                record[3] or "No file uploaded"
+            )
+
+            file_content = record[4] or ""
+
+            submitted_at = record[5]
+
+            if search_id:
+
+                if (
+                    search_id.lower() not in bug_id.lower()
+                    and search_id.lower() not in error_message.lower()
+                ):
+                    continue
+
+            with st.expander(
+                f"Bug ID: {bug_id} | {submitted_at}"
+            ):
+
+                st.markdown("**Error Message**")
+
+                st.write(error_message)
+
+                st.markdown("**Uploaded File**")
+
+                st.write(file_name)
+
+                if source_code:
+
+                    st.markdown("**Source Code**")
+
+                    st.code(source_code)
+
+                if file_content:
+
+                    st.markdown("**File Content**")
+
+                    st.code(file_content)
+
+    else:
+
+        st.info(
+            "No bug reports have been submitted yet."
+        )
+
+
+# ==================================================
+# 13. FOOTER
+# ==================================================
+
 st.divider()
-st.subheader("Previous Bug Submissions")
 
-conn = sqlite3.connect(SQLITE_PATH)
-
-records = conn.execute("""
-    SELECT bug_id, error_message, file_name, submitted_at
-    FROM bug_reports
-    ORDER BY submitted_at DESC
-""").fetchall()
-
-conn.close()
-
-if records:
-    for record in records:
-        with st.expander("Bug ID: " + record[0]):
-            st.write("**Error:**", record[1] or "Not provided")
-            st.write("**File:**", record[2] or "No file uploaded")
-            st.write("**Submitted:**", record[3])
-else:
-    st.info("No bug reports have been submitted yet.")
+st.caption(
+    "Intelligent Bug Diagnosis Platform | "
+    "AI-Assisted Software Debugging | Development Preview"
+)

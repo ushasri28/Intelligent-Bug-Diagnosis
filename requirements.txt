@@ -3,3 +3,5 @@ pandas
 sentence-transformers
 chromadb
 requests
+fastapi
+uvicorn
