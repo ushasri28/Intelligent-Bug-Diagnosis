@@ -716,7 +716,7 @@ elif page == "Submit Bug":
                 }
 
             st.success(
-                "Bug report submitted and analysis completed!"
+                "Bug report saved successfully."
             )
 
             st.markdown(
@@ -1052,10 +1052,12 @@ elif page == "Knowledge Base":
             total
         )
 
+
         if total > 0:
 
+            # Retrieve all historical bug records
             data = collection.get(
-                limit=min(total, 50),
+                limit=total,
                 include=[
                     "documents",
                     "metadatas"
@@ -1096,7 +1098,8 @@ elif page == "Knowledge Base":
                     lambda column: column.str.contains(
                         search_text,
                         case=False,
-                        na=False
+                        na=False,
+                        regex=False
                     )
                 ).any(axis=1)
 
@@ -1109,7 +1112,8 @@ elif page == "Knowledge Base":
             )
 
             st.caption(
-                "Showing up to 50 historical records."
+                f"Showing {len(df)} matching records "
+                f"out of {total} historical records."
             )
 
         else:
@@ -1117,6 +1121,7 @@ elif page == "Knowledge Base":
             st.warning(
                 "The historical knowledge base is empty."
             )
+
 
     except Exception as e:
 
