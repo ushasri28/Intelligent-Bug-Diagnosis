@@ -476,8 +476,3 @@ The project currently includes:
 
 ---
 
-## 16. Repository
-
-GitHub: https://github.com/ushasri28/Intelligent-Bug-Diagnosis
-
-**Developed as an academic software debugging project.**
