@@ -45,7 +45,6 @@ class BugOrchestrator:
             }
 
         # 2. Log Analysis Agent
-        # 2. Log Analysis Agent
         try:
             analysis_log = "\n".join(
                 value for value in [
@@ -57,7 +56,11 @@ class BugOrchestrator:
                 if value and value.strip()
             )
 
-            log_result = self.log_agent.analyze(analysis_log)
+            log_result = self.log_agent.analyze(
+                analysis_log,
+                source_code=source_code or file_content
+            )
+
         except Exception as error:
             log_result = {
                 "status": "failed",

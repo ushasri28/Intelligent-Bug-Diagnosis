@@ -182,59 +182,75 @@ class LogAnalysisAgent:
 
         return None
 
-    def analyze(self, log_text):
+    
+    def analyze(self, log_text, source_code=None):
 
-        if not log_text or not log_text.strip():
+        if (
+        not (log_text and log_text.strip())
+        and not (source_code and source_code.strip())
+    ):
             return {
-                "exception_type": "Not Available",
-                "error_message": "No log or stack trace provided",
-                "failure_point": {},
-                "code_path": [],
-                "confidence": 0.0
-            }
+            "exception_type": "Not Available",
+            "error_message": "No log or source code provided",
+            "failure_point": {},
+            "code_path": [],
+            "confidence": 0.0
+        }
 
-        # First, identify exceptions in actual error logs.
+    # Step 1: Analyze actual source code separately.
+        # Step 1: Analyze actual source code separately.
+        source_result = None
+
+        if source_code and source_code.strip():
+            source_result = self.detect_source_error(source_code)
+
+        if source_result:
+            return source_result
+
+    # Step 2: Analyze the submitted error message or log.
+        analysis_text = log_text or source_code
+
         exception_match = re.search(
-            r"([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception))",
-            log_text
-        )
+        r"([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception))",
+        analysis_text
+    )
 
         exception_type = (
-            exception_match.group(1)
-            if exception_match
-            else "Unknown"
-        )
+        exception_match.group(1)
+        if exception_match
+        else "Unknown"
+    )
 
-        # If no exception is found, inspect Python source code.
+    # Step 3: Support direct source-code input as well.
         if exception_type == "Unknown":
 
-            source_result = self.detect_source_error(log_text)
+            source_result = self.detect_source_error(analysis_text)
 
             if source_result:
                 return source_result
 
-        lines = log_text.strip().splitlines()
+        lines = analysis_text.strip().splitlines()
         error_message = lines[-1].strip()
 
         failure_point = {}
 
         patterns = [
-            r'File "([^"]+)", line (\d+), in ([^\s]+)',
-            r'File "([^"]+)", line (\d+)',
-            r'([\w./\\-]+):(\d+):\s*(?:in\s+)?([\w<>]+)?'
+        r'File "([^"]+)", line (\d+), in ([^\s]+)',
+        r'File "([^"]+)", line (\d+)',
+        r'([\w./\\-]+):(\d+):\s*(?:in\s+)?([\w<>]+)?'
         ]
 
         for pattern in patterns:
 
-            matches = re.findall(pattern, log_text)
+            matches = re.findall(pattern, analysis_text)
 
             if matches:
                 match = matches[-1]
 
                 failure_point = {
-                    "file": match[0],
-                    "line": int(match[1]),
-                    "method": match[2] if len(match) > 2 else "Unknown"
+                "file": match[0],
+                "line": int(match[1]),
+                "method": match[2] if len(match) > 2 else "Unknown"
                 }
 
                 break
@@ -250,16 +266,16 @@ class LogAnalysisAgent:
                 code_path.append(line.strip())
 
         confidence = (
-            0.90 if exception_type != "Unknown" else 0.40
+        0.90 if exception_type != "Unknown" else 0.40
         )
 
         if failure_point:
             confidence = min(confidence + 0.05, 0.95)
 
         return {
-            "exception_type": exception_type,
-            "error_message": error_message,
-            "failure_point": failure_point,
-            "code_path": code_path,
-            "confidence": round(confidence, 2)
-        }
+        "exception_type": exception_type,
+        "error_message": error_message,
+        "failure_point": failure_point,
+        "code_path": code_path,
+        "confidence": round(confidence, 2)
+    }

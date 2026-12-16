@@ -637,10 +637,14 @@ def search_similar_bugs(query):
                 expected_category.lower() in document.lower()
             )
 
-        if expected_category and not category_match:
+        if (
+            expected_category
+            and historical_exception == "Unknown"
+            and not category_match
+        ):
             continue
 
-        if similarity < 60:
+        if similarity < 50:
             continue
 
         similar_bugs.append({
@@ -1094,19 +1098,44 @@ elif page == "Submit Bug":
             ):
 
                 
-                # Historical bug search
-                try:
-                    similar_bugs = search_similar_bugs(query)
-                    search_error = None
-
-                except Exception as e:
-                    similar_bugs = []
-                    search_error = str(e)
+                # Historical bug search will run after Log Analysis
+                similar_bugs = []
+                search_error = None
 
                 # Run multi-agent analysis
+                
                 try:
                     orchestrator = load_orchestrator()
 
+                    # First pass: Identify the exception
+                    initial_analysis = orchestrator.analyze_bug(
+                        error_message=error,
+                        source_code=code,
+                        file_content=file_content,
+                        log_text=file_content or error,
+                        historical_bugs=[]
+                    )
+
+                    # Get the detected exception type
+                    initial_log = initial_analysis.get("log_analysis", {})
+                    detected_exception = initial_log.get(
+                        "exception_type", "Unknown"
+                    )
+
+    # Search historical bugs using the detected exception
+                    search_query = query
+
+                    if detected_exception and detected_exception != "Unknown":
+                        search_query += f"\nException Type: {detected_exception}"
+
+                    try:
+                        similar_bugs = search_similar_bugs(search_query)
+                        search_error = None
+                    except Exception as search_exception:
+                        similar_bugs = []
+                        search_error = str(search_exception)
+
+    # Second pass: Complete diagnosis using historical matches
                     agent_analysis = orchestrator.analyze_bug(
                         error_message=error,
                         source_code=code,
@@ -1128,6 +1157,9 @@ elif page == "Submit Bug":
                         },
                         "source_code": code
                     }
+                    similar_bugs = []
+                    search_error = str(e)
+
                                     # Persist agent analysis results in SQLite
                 try:
                     triage = agent_analysis.get(
@@ -1856,33 +1888,61 @@ elif page == "Bug History":
 # ============================================================
 
 
+
 elif page == "Triage Agent":
 
     st.title("🎯 Triage Agent")
     st.caption(
-        "Severity classification, priority assessment "
-        "and affected component identification."
+        "Analyze bug severity, assign priority, "
+        "and identify the affected software component."
     )
 
     triage = st.session_state.get("last_triage", {})
 
+    st.markdown("### About the Triage Agent")
+
+    st.write(
+        "The Triage Agent is responsible for evaluating "
+        "the seriousness of a reported software defect. "
+        "It examines the submitted error description and "
+        "identifies its severity, priority, and likely "
+        "affected component using rule-based classification."
+    )
+
+    with st.expander("How the Triage Agent works"):
+        st.markdown("""
+        1. Receives the submitted bug description.
+        2. Examines keywords and error patterns.
+        3. Assigns a severity level.
+        4. Determines the priority level.
+        5. Identifies the affected component.
+        6. Generates a confidence score and reasoning.
+        """)
+
+    st.markdown("### Classification Levels")
+
+    st.markdown("""
+    | Severity | Description | Priority |
+    |---|---|---|
+    | Critical | System crash, data loss or major security issue | P1 |
+    | High | Major service or application failure | P2 |
+    | Medium | Functional errors affecting some operations | P3 |
+    | Low | Minor warnings or cosmetic issues | P4 |
+    """)
+
+    st.divider()
+
     if triage and triage.get("severity"):
 
-        st.markdown("### Triage Results")
+        st.markdown("### Latest Triage Results")
 
         col1, col2, col3, col4 = st.columns(4)
 
         with col1:
-            st.metric(
-                "Severity",
-                triage.get("severity", "Unknown")
-            )
+            st.metric("Severity", triage.get("severity", "Unknown"))
 
         with col2:
-            st.metric(
-                "Priority",
-                triage.get("priority", "Unknown")
-            )
+            st.metric("Priority", triage.get("priority", "Unknown"))
 
         with col3:
             st.metric(
@@ -1892,171 +1952,588 @@ elif page == "Triage Agent":
 
         with col4:
             confidence = triage.get("confidence", 0)
-            st.metric(
-                "Confidence",
-                f"{confidence * 100:.1f}%"
-            )
+            st.metric("Confidence", f"{confidence * 100:.1f}%")
 
-        st.divider()
-
-        st.markdown("### 🧠 Agent Reasoning")
+        st.markdown("### Agent Reasoning")
 
         st.info(
-            triage.get(
-                "reasoning",
-                "No reasoning available."
-            )
+            triage.get("reasoning", "No reasoning available.")
         )
+
+        st.markdown("### Interpretation")
+
+        severity = triage.get("severity", "Unknown")
+
+        explanations = {
+            "Critical": "This issue may cause severe system disruption or data loss. Immediate attention is recommended.",
+            "High": "This issue may significantly affect application functionality and should be addressed promptly.",
+            "Medium": "This issue affects a particular operation and should be investigated during normal development.",
+            "Low": "This issue has relatively low impact and can generally be handled as a minor maintenance task."
+        }
+
+        st.write(explanations.get(
+            severity,
+            "The severity could not be interpreted."
+        ))
+
+        with st.expander("View Complete Triage Data"):
+            st.json(triage)
 
     else:
         st.warning(
-            "No triage results available. "
-            "Please submit a bug first."
+            "No triage results available. Please submit a bug first."
         )
-
-        
 
 
 
 elif page == "Log Analysis Agent":
 
     st.title("📜 Log Analysis Agent")
-    st.caption("Inspect exception types, failure points and execution paths.")
+    st.caption(
+        "Examine software errors, identify failure locations "
+        "and understand the execution path."
+    )
 
     log_data = st.session_state.get("last_log_analysis", {})
+
+    st.markdown("### About the Log Analysis Agent")
+
+    st.write(
+        "The Log Analysis Agent examines submitted error messages, "
+        "log files and source code to identify what went wrong. "
+        "It extracts useful debugging information such as the "
+        "exception type, failure point, affected method and code path. "
+        "It also helps developers understand where an error occurred."
+    )
+
+    with st.expander("How the Log Analysis Agent works"):
+
+        st.markdown("""
+        1. Receives the submitted error message, log or source code.
+        2. Searches for recognizable exception patterns.
+        3. Identifies the exception type, if available.
+        4. Examines the failure location and line number.
+        5. Identifies the method or function involved.
+        6. Extracts the relevant code path.
+        7. Generates a confidence score for its analysis.
+        """)
+
+    st.markdown("### Information Identified by the Agent")
+
+    st.markdown("""
+    | Analysis Field | Purpose |
+    |---|---|
+    | Exception Type | Identifies the type of error, such as TypeError or IndexError. |
+    | Failure Point | Shows where the error occurred, including a line number when available. |
+    | Code Path | Identifies the function or execution path associated with the failure. |
+    | Confidence | Indicates how confident the agent is in its analysis. |
+    """)
+
+    st.divider()
+
     if log_data:
-        st.subheader("Latest Log Analysis")
-        for label, key in [
-            ("Status", "status"),
-            ("Exception Type", "exception_type"),
-            ("Failure Point", "failure_point"),
-            ("Code Path", "code_path"),
-            ("Confidence", "confidence"),
-        ]:
-            value = log_data.get(key, "Not identified")
-            if key == "confidence" and isinstance(value, (int, float)):
-                value = f"{value * 100:.1f}%"
-            st.write(f"**{label}:**")
-            st.write(value)
-        with st.expander("View complete log analysis data"):
+
+        st.markdown("### Latest Log Analysis")
+
+        status = (
+    "Successfully Identified"
+    if log_data.get("exception_type")
+    and log_data.get("exception_type") != "Not identified"
+    else "Not Identified"
+)
+        exception_type = log_data.get(
+            "exception_type", "Not identified"
+        )
+        failure_point = log_data.get(
+            "failure_point", "Not identified"
+        )
+        code_path = log_data.get(
+            "code_path", "Not identified"
+        )
+        confidence = log_data.get("confidence", 0)
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            st.metric("Analysis Status", str(status))
+
+        with col2:
+            if isinstance(confidence, (int, float)):
+                st.metric(
+                    "Confidence",
+                    f"{confidence * 100:.1f}%"
+                )
+            else:
+                st.metric("Confidence", str(confidence))
+
+        st.markdown("### Exception Details")
+
+        st.write("**Exception Type**")
+        st.info(str(exception_type))
+
+        
+        st.write("**Failure Point**")
+
+        if isinstance(failure_point, dict) and failure_point:
+
+            line_number = failure_point.get("line", "Unknown")
+            method_name = failure_point.get("method", "Unknown")
+
+            st.write(f"**Line Number:** {line_number}")
+            st.write(f"**Function / Method:** {method_name}")
+
+        elif failure_point:
+            st.write(failure_point)
+
+        else:
+            st.info("Failure location could not be identified.")
+
+        st.write("**Code Path**")
+
+        if isinstance(code_path, list) and code_path:
+
+            for step, code_line in enumerate(code_path, start=1):
+                st.code(code_line, language="python")
+
+        elif code_path:
+            st.write(code_path)
+
+        else:
+            st.info("No code path information is available.")
+
+        st.markdown("### Understanding the Analysis")
+
+        exception_explanations = {
+            "TypeError": "A TypeError usually occurs when an operation is performed on an incompatible data type.",
+            "ValueError": "A ValueError occurs when a function receives a value of the correct type but an invalid value.",
+            "IndexError": "An IndexError occurs when code tries to access a list or sequence position that does not exist.",
+            "FileNotFoundError": "A FileNotFoundError occurs when the application tries to access a file that cannot be found.",
+            "ZeroDivisionError": "A ZeroDivisionError occurs when a number is divided by zero."
+        }
+
+        explanation = exception_explanations.get(
+            exception_type,
+            "The agent identified an error pattern. Further investigation may be needed to understand its exact cause."
+        )
+
+        st.write(explanation)
+
+        with st.expander("View Complete Log Analysis Data"):
             st.json(log_data)
+
     else:
-        st.info("No log analysis is available yet. Submit a bug first.")
+        st.warning(
+            "No log analysis results are available yet. "
+            "Please submit a bug from the Bug Diagnosis page first."
+        )
+
 
 
 elif page == "Root Cause Agent":
 
     st.title("🔎 Root Cause Agent")
-    st.caption("Review the probable cause and the evidence supporting it.")
+    st.caption(
+        "Investigate why a software defect occurred "
+        "and identify the probable underlying cause."
+    )
 
     root_data = st.session_state.get("last_root_cause", {})
+
+    st.markdown("### About the Root Cause Agent")
+
+    st.write(
+        "The Root Cause Agent investigates the underlying reason "
+        "behind a software error. Instead of only identifying the "
+        "visible error, it attempts to explain why the problem "
+        "occurred. It uses recognized error information, "
+        "rule-based analysis and relevant historical bug records "
+        "to generate a probable root cause."
+    )
+
+    with st.expander("How the Root Cause Agent works"):
+
+        st.markdown("""
+        1. Receives the error details and log analysis results.
+        2. Examines the identified exception and failure information.
+        3. Applies predefined rules to identify possible causes.
+        4. Searches historical bug records for relevant evidence.
+        5. Develops a probable root cause hypothesis.
+        6. Calculates a confidence score based on available evidence.
+        """)
+
+    st.markdown("### Root Cause Analysis Process")
+
+    st.markdown("""
+    | Stage | Purpose |
+    |---|---|
+    | Error Examination | Understands the error identified by the Log Analysis Agent. |
+    | Cause Identification | Investigates the possible reason behind the failure. |
+    | Historical Comparison | Checks relevant previously reported bugs. |
+    | Hypothesis Generation | Produces a probable explanation for the defect. |
+    | Confidence Assessment | Indicates confidence in the generated explanation. |
+    """)
+
+    st.divider()
+
     if root_data:
-        st.subheader("Root Cause Findings")
+
+        st.markdown("### Latest Root Cause Findings")
+
         hypothesis = root_data.get(
             "root_cause_hypothesis",
             root_data.get("root_cause", "Not identified")
         )
-        st.write("**Probable Root Cause**")
+
+        st.markdown("#### Probable Root Cause")
         st.info(hypothesis)
 
         confidence = root_data.get("confidence")
+
         if isinstance(confidence, (int, float)):
-            st.metric("Confidence", f"{confidence * 100:.1f}%")
+            st.metric(
+                "Analysis Confidence",
+                f"{confidence * 100:.1f}%"
+            )
+
+        st.markdown("### Agent Reasoning")
 
         reasoning = root_data.get("reasoning", [])
+
         if reasoning:
-            st.write("**Reasoning**")
             if isinstance(reasoning, list):
-                for item in reasoning:
-                    st.write(f"- {item}")
+                for index, item in enumerate(reasoning, start=1):
+                    st.write(f"**Step {index}:** {item}")
             else:
                 st.write(reasoning)
+        else:
+            st.write("No additional reasoning was provided.")
+
+        st.markdown("### Supporting Historical Evidence")
 
         evidence = root_data.get("supporting_evidence", [])
-        if evidence:
-            st.write("**Supporting Historical Evidence**")
-            st.json(evidence)
 
-        with st.expander("View complete root cause data"):
+        if evidence:
+            if isinstance(evidence, list):
+                for index, item in enumerate(evidence, start=1):
+                    with st.expander(f"Historical Evidence {index}"):
+
+                        if isinstance(item, dict):
+                            for key, value in item.items():
+                                st.write(f"**{key.replace('_', ' ').title()}:**")
+                                st.write(value)
+                        else:
+                            st.write(item)
+            else:
+                st.write(evidence)
+        else:
+            st.info(
+                "No supporting historical evidence was returned "
+                "for this analysis."
+            )
+
+        with st.expander("View Complete Root Cause Data"):
             st.json(root_data)
+
     else:
-        st.info("No root cause results are available yet. Submit a bug first.")
+        st.warning(
+            "No root cause results are available yet. "
+            "Please submit a bug from the Bug Diagnosis page first."
+        )
+
 
 
 elif page == "Duplicate Detection Agent":
 
     st.title("🧩 Duplicate Detection Agent")
-    st.caption("Compare the submitted issue with similar historical bug reports.")
+    st.caption(
+        "Identify previously reported bugs that are similar "
+        "to the newly submitted software issue."
+    )
 
-    duplicate_data = st.session_state.get("last_duplicate_analysis", {})
+    duplicate_data = st.session_state.get(
+        "last_duplicate_analysis", {}
+    )
+
+    st.markdown("### About the Duplicate Detection Agent")
+
+    st.write(
+        "The Duplicate Detection Agent compares a newly submitted "
+        "bug with previously stored bug reports. It uses semantic "
+        "similarity to identify issues that describe similar "
+        "problems, even when their wording is different. "
+        "This helps developers avoid investigating the same issue "
+        "repeatedly and makes it easier to find existing solutions."
+    )
+
+    with st.expander("How the Duplicate Detection Agent works"):
+
+        st.markdown("""
+        1. Receives the newly submitted bug description.
+        2. Converts the bug description into a numerical embedding.
+        3. Compares it with embeddings of historical bug reports.
+        4. Calculates similarity scores between the reports.
+        5. Classifies the issue based on the matching results.
+        6. Displays relevant historical bugs and their resolutions.
+        """)
+
+    st.markdown("### Duplicate Classification")
+
+    st.markdown("""
+    | Classification | Meaning |
+    |---|---|
+    | Likely Duplicate | A historical report appears highly similar to the submitted issue. |
+    | Related Issue | A historical report shares some characteristics with the submitted issue. |
+    | New | No sufficiently similar historical issue was identified. |
+    | Unmatched | The agent could not establish a suitable match. |
+    """)
+
+    st.divider()
+
     if duplicate_data:
+
         duplicate_status = duplicate_data.get(
             "duplicate_status",
             duplicate_data.get("status", "Unknown")
         )
-        st.metric("Duplicate Classification", str(duplicate_status))
+
+        st.markdown("### Latest Duplicate Detection Results")
+
+        st.metric(
+            "Duplicate Classification",
+            str(duplicate_status)
+        )
+
+        explanations = {
+            "Likely Duplicate": (
+                "A highly similar historical bug was identified. "
+                "Review the matching report before creating a new issue."
+            ),
+            "Related Issue": (
+                "One or more historical issues appear related, "
+                "but they may not represent exactly the same defect."
+            ),
+            "New": (
+                "No sufficiently similar historical bug was identified. "
+                "The issue may need a new investigation."
+            ),
+            "Unmatched": (
+                "The agent could not establish a suitable historical match."
+            )
+        }
+
+        st.info(
+            explanations.get(
+                str(duplicate_status),
+                "Review the matching reports to understand the classification."
+            )
+        )
 
         matches = duplicate_data.get("matching_bugs", [])
-        if matches:
-            st.subheader("Potential Matches")
-            for index, match in enumerate(matches, start=1):
-                with st.expander(
-                    f"Match {index}: {match.get('bug_id', 'Unknown')}"
-                ):
-                    st.write("**Classification:**", match.get("status", "Related"))
-                    similarity = match.get("similarity")
-                    if isinstance(similarity, (int, float)):
-                        st.write("**Similarity:**", f"{similarity:.1f}%")
-                    st.write("**Root Cause:**", match.get("root_cause", "Not available"))
-                    st.write("**Resolution:**", match.get("resolution", "Not available"))
-        else:
-            st.info("The agent did not return any matching bug records.")
 
-        with st.expander("View complete duplicate analysis data"):
+        st.markdown("### Similar Historical Bug Reports")
+
+        if matches:
+
+            st.write(
+                f"The agent returned {len(matches)} potential matching report(s)."
+            )
+
+            for index, match in enumerate(matches, start=1):
+
+                bug_id = match.get("bug_id", "Unknown")
+
+                with st.expander(
+                    f"Historical Match {index}: {bug_id}"
+                ):
+
+                    st.write(
+                        "**Classification:**",
+                        match.get("status", "Related")
+                    )
+
+                    similarity = match.get("similarity")
+
+                    if isinstance(similarity, (int, float)):
+                        st.metric(
+                            "Similarity Score",
+                            f"{similarity:.1f}%"
+                        )
+
+                    st.write("**Historical Root Cause**")
+                    st.write(
+                        match.get(
+                            "root_cause",
+                            "Not available"
+                        )
+                    )
+
+                    st.write("**Previously Recorded Resolution**")
+                    st.write(
+                        match.get(
+                            "resolution",
+                            "Not available"
+                        )
+                    )
+
+        else:
+            st.info(
+                "The agent did not return any matching historical bug records."
+            )
+
+        with st.expander("View Complete Duplicate Analysis Data"):
             st.json(duplicate_data)
+
     else:
-        st.info("No duplicate detection results are available yet. Submit a bug first.")
+        st.warning(
+            "No duplicate detection results are available yet. "
+            "Please submit a bug from the Bug Diagnosis page first."
+        )
+
 
 
 elif page == "Remediation Agent":
 
     st.title("🛠️ Remediation Agent")
-    st.caption("Review possible fixes and the historical evidence behind them.")
+    st.caption(
+        "Recommend possible solutions using historical bug fixes "
+        "and general debugging practices."
+    )
 
-    remediation_data = st.session_state.get("last_remediation", {})
+    remediation_data = st.session_state.get(
+        "last_remediation", {}
+    )
+
+    st.markdown("### About the Remediation Agent")
+
+    st.write(
+        "The Remediation Agent helps developers understand how "
+        "a detected software defect could be resolved. It uses "
+        "historical bug resolutions and general programming "
+        "practices to recommend possible fixes. Each recommendation "
+        "includes its source and available supporting information "
+        "so developers can review the proposed solution."
+    )
+
+    with st.expander("How the Remediation Agent works"):
+
+        st.markdown("""
+        1. Receives the root cause analysis and bug details.
+        2. Examines relevant historical bug resolutions.
+        3. Identifies fixes related to the reported problem.
+        4. Generates possible remediation recommendations.
+        5. Includes the source and supporting bug reference when available.
+        6. Provides a confidence score when available.
+        """)
+
+    st.markdown("### Recommendation Information")
+
+    st.markdown("""
+    | Field | Purpose |
+    |---|---|
+    | Suggested Fix | Describes a possible way to resolve the defect. |
+    | Source | Indicates where the recommendation originated. |
+    | Supporting Bug ID | Identifies the historical bug used as evidence, when available. |
+    | Confidence | Indicates the agent's confidence in the recommendation. |
+    | Reason | Provides additional context for the suggested solution. |
+    """)
+
+    st.divider()
+
     if remediation_data:
-        recommendations = remediation_data.get("recommendations", [])
+
+        recommendations = remediation_data.get(
+            "recommendations", []
+        )
+
+        st.markdown("### Latest Remediation Results")
+
         if recommendations:
-            for index, recommendation in enumerate(recommendations, start=1):
-                with st.expander(f"Recommendation {index}", expanded=True):
+
+            st.write(
+                f"The agent generated {len(recommendations)} recommendation(s)."
+            )
+
+            for index, recommendation in enumerate(
+                recommendations, start=1
+            ):
+
+                with st.expander(
+                    f"Recommendation {index}",
+                    expanded=True
+                ):
+
                     suggested_fix = recommendation.get(
                         "recommendation",
-                        recommendation.get("resolution", "No fix details provided")
+                        recommendation.get(
+                            "resolution",
+                            "No fix details provided"
+                        )
                     )
-                    st.write("**Suggested Fix**")
-                    st.write(suggested_fix)
-                    st.write("**Source:**", recommendation.get("source", "Not specified"))
+
+                    st.markdown("#### Suggested Fix")
+                    st.success(suggested_fix)
+
+                    st.markdown("#### Recommendation Details")
+
+                    st.write(
+                        "**Source:**",
+                        recommendation.get(
+                            "source", "Not specified"
+                        )
+                    )
+
                     st.write(
                         "**Supporting Bug ID:**",
-                        recommendation.get("supporting_bug_id", "Not available")
+                        recommendation.get(
+                            "supporting_bug_id",
+                            "Not available"
+                        )
                     )
+
                     confidence = recommendation.get("confidence")
+
                     if isinstance(confidence, (int, float)):
-                        st.write("**Confidence:**", f"{confidence * 100:.1f}%")
+                        st.metric(
+                            "Recommendation Confidence",
+                            f"{confidence * 100:.1f}%"
+                        )
+
                     reason = recommendation.get("reason")
+
                     if reason:
-                        st.caption(reason)
+                        st.markdown("#### Why This Fix Is Suggested")
+                        st.write(reason)
+
         else:
-            st.info("The agent did not return any recommendations.")
+            st.info(
+                "The agent did not return any recommendations "
+                "for this bug."
+            )
+
+        st.divider()
+
+        st.markdown("### Developer Review")
+
+        st.write(
+            "Review the suggested fixes against the affected source code "
+            "before applying them. Test any changes in a safe development "
+            "environment before using them in production."
+        )
 
         st.warning(
-            "Recommendations are suggestions for developer review. "
-            "The platform does not automatically modify source code."
+            "These are recommendations for developer review. "
+            "The platform does not automatically modify source code "
+            "or guarantee that a suggested fix will resolve the defect."
         )
-        with st.expander("View complete remediation data"):
+
+        with st.expander("View Complete Remediation Data"):
             st.json(remediation_data)
+
     else:
-        st.info("No remediation results are available yet. Submit a bug first.")
+        st.warning(
+            "No remediation results are available yet. "
+            "Please submit a bug from the Bug Diagnosis page first."
+        )
 
 
 
