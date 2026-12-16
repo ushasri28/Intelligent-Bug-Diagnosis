@@ -4,6 +4,115 @@ class RemediationAgent:
     def __init__(self):
         self.minimum_similarity = 50
 
+    def generate_code_fix(self, bug_context, exception_type):
+
+        source_code = (
+            bug_context.get("source_code")
+            or bug_context.get("file_content")
+            or ""
+        )
+
+        # VALUE ERROR FIX
+        if exception_type == "ValueError":
+
+            return {
+                "recommendation": (
+                    "Validate the input before converting it into an integer. "
+                    "Handle invalid values using try-except."
+                ),
+                "code_fix": (
+                    "def convert_age(value):\n"
+                    "    try:\n"
+                    "        age = int(value)\n"
+                    "        return age\n"
+                    "    except ValueError:\n"
+                    "        return 'Please enter a valid integer.'"
+                ),
+                "reason": (
+                    "The input 'abc' cannot be converted into an integer. "
+                    "Exception handling prevents the program from terminating "
+                    "unexpectedly."
+                )
+            }
+
+        # ZERO DIVISION ERROR FIX
+        if exception_type == "ZeroDivisionError":
+
+            return {
+                "recommendation": (
+                    "Check whether the denominator is zero before performing division."
+                ),
+                "code_fix": (
+                    "def safe_divide(a, b):\n"
+                    "    if b == 0:\n"
+                    "        return 'Cannot divide by zero.'\n"
+                    "    return a / b"
+                ),
+                "reason": (
+                    "Checking the denominator prevents division by zero."
+                )
+            }
+
+        # INDEX ERROR FIX
+        if exception_type == "IndexError":
+
+            return {
+                "recommendation": (
+                    "Check the index against the list length before accessing an element."
+                ),
+                "code_fix": (
+                    "def get_item(items, index):\n"
+                    "    if 0 <= index < len(items):\n"
+                    "        return items[index]\n"
+                    "    return 'Index out of range.'"
+                ),
+                "reason": (
+                    "Boundary validation prevents accessing an invalid list index."
+                )
+            }
+
+        # TYPE ERROR FIX
+        if exception_type == "TypeError":
+
+            return {
+                "recommendation": (
+                    "Check and convert values into compatible data types before performing operations."
+                ),
+                "code_fix": (
+                    "def calculate_total(price, tax):\n"
+                    "    price = float(price)\n"
+                    "    tax = float(tax)\n"
+                    "    return price + tax"
+                ),
+                "reason": (
+                    "Converting compatible numeric inputs prevents operations "
+                    "between incompatible types. Validate inputs before conversion."
+                )
+            }
+
+        # FILE NOT FOUND ERROR FIX
+        if exception_type == "FileNotFoundError":
+
+            return {
+                "recommendation": (
+                    "Verify the file path and handle missing files using exception handling."
+                ),
+                "code_fix": (
+                    "def load_config():\n"
+                    "    try:\n"
+                    "        with open('config.txt', 'r') as file:\n"
+                    "            return file.read()\n"
+                    "    except FileNotFoundError:\n"
+                    "        return 'Configuration file not found.'"
+                ),
+                "reason": (
+                    "Exception handling prevents the application from "
+                    "crashing when the requested file is missing."
+                )
+            }
+
+        return None
+
     def analyze(
         self,
         bug_context,
@@ -30,7 +139,8 @@ class RemediationAgent:
         recommendations = []
         used_resolutions = set()
 
-        # 1. Use historical resolutions
+        # 1. Historical recommendations
+
         evidence = root_cause_result.get(
             "supporting_evidence", []
         )
@@ -43,13 +153,19 @@ class RemediationAgent:
 
         for bug in all_historical_bugs:
 
-            similarity = float(
-                bug.get("similarity", 0)
-            )
+            try:
+                similarity = float(
+                    bug.get("similarity", 0)
+                )
+            except (TypeError, ValueError):
+                continue
 
             resolution = bug.get(
                 "resolution", "Not available"
             )
+
+            if not isinstance(resolution, str):
+                continue
 
             if similarity < self.minimum_similarity:
                 continue
@@ -78,48 +194,57 @@ class RemediationAgent:
                 )
             })
 
-        # 2. General best-practice suggestions
+        # 2. Specific code-level recommendation
+
+        code_fix = self.generate_code_fix(
+            bug_context,
+            exception_type
+        )
+
+        if code_fix:
+
+            recommendations.append({
+                "recommendation": code_fix["recommendation"],
+                "source": "Suggested Code Fix",
+                "supporting_bug_id": None,
+                "confidence": 0.75,
+                "reason": code_fix["reason"],
+                "code_fix": code_fix["code_fix"]
+            })
+
+        # 3. General best practices
+
         best_practices = {
 
             "TypeError": (
-                "Check the data types of variables before "
-                "performing operations. Apply explicit type "
-                "conversion where necessary."
+                "Check variable data types before performing operations. "
+                "Apply explicit conversion where necessary."
             ),
 
             "IndexError": (
-                "Validate list or array boundaries before "
-                "accessing elements. Check indexes against "
-                "the collection length."
+                "Validate list boundaries before accessing elements."
             ),
 
             "KeyError": (
-                "Verify that the requested dictionary key exists. "
-                "Use safe access methods such as dict.get() "
+                "Verify that dictionary keys exist. Use dict.get() "
                 "where appropriate."
             ),
 
             "ZeroDivisionError": (
-                "Validate the denominator before division. "
-                "Handle zero values explicitly."
+                "Validate the denominator before division and handle zero values."
             ),
 
             "FileNotFoundError": (
-                "Verify the file path and file existence before "
-                "reading. Handle missing files with appropriate "
-                "exception handling."
+                "Verify file paths and file existence before reading."
             ),
 
             "ValueError": (
-                "Validate input values before processing. "
-                "Check that supplied values meet the expected "
-                "format and range."
+                "Validate input values and check their format before conversion."
             ),
 
             "ConnectionError": (
                 "Check network connectivity and service availability. "
-                "Use appropriate timeout handling and controlled "
-                "retry mechanisms."
+                "Use timeout handling and controlled retries."
             )
         }
 
@@ -133,19 +258,19 @@ class RemediationAgent:
                 "supporting_bug_id": None,
                 "confidence": 0.40,
                 "reason": (
-                    "This is a general programming recommendation "
-                    "based on the identified exception type, "
+                    "This is a general programming recommendation, "
                     "not a verified fix for this specific bug."
                 )
             })
 
-        # 3. Determine overall status
-        if recommendations:
-            status = "completed"
-        else:
-            status = "insufficient_evidence"
+        # 4. Final status
 
-        # 4. Return structured results
+        status = (
+            "completed"
+            if recommendations
+            else "insufficient_evidence"
+        )
+
         return {
             "agent": "Remediation Agent",
             "status": status,
