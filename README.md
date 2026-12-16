@@ -2,30 +2,40 @@
 
 **AI-Assisted Software Debugging | Multi-Agent Analysis | Historical Bug Retrieval**
 
-An intelligent software debugging platform that analyzes software errors, identifies possible failure points, and retrieves relevant solutions from historical bug records using multi-agent analysis and semantic search.
+An intelligent software debugging platform that analyzes software errors, identifies probable root causes, locates failure points, and retrieves relevant solutions from historical bug records.
+
+The platform combines rule-based multi-agent analysis, semantic search, a historical defect knowledge base, and interactive dashboards to help developers understand and troubleshoot software issues.
 
 ---
 
 ## 1. Project Overview
 
-The Intelligent Bug Diagnosis Platform is designed to help developers identify software errors, understand their possible causes, and find relevant solutions.
+The Intelligent Bug Diagnosis Platform aims to simplify software debugging by helping developers understand errors and identify possible solutions.
 
-The system accepts error messages, source code, stack traces, and log files. It uses specialized rule-based agents to analyze errors and ChromaDB-based semantic search to retrieve similar historical software defects.
+Developers can submit error messages, source code, stack traces, and log files. The platform processes the submitted information through specialized agents and searches historical software defects for similar issues.
 
-The platform combines multi-agent analysis, historical defect retrieval, and an interactive dashboard to simplify software debugging.
+The system generates:
+- Bug severity and priority classification.
+- Exception type and failure-point analysis.
+- Probable root-cause explanations.
+- Similar historical bug reports.
+- Duplicate and related issue detection.
+- Recommended fixes with supporting evidence.
 
-The main objective is to reduce manual debugging effort and make software error analysis easier for developers.
+The project uses local machine-learning models and rule-based agents without requiring external AI API keys or Gemini.
 
 ## 2. Project Objectives
 
 - Identify and analyze software errors.
 - Classify bugs based on severity and priority.
 - Identify affected software components.
-- Extract exception types and stack-trace information.
-- Store submitted bug reports.
-- Retrieve similar historical software defects.
-- Display possible root causes and suggested resolutions from historical records.
-- Provide an interactive debugging interface.
+- Extract exception types and failure locations.
+- Store submitted bug reports in SQLite.
+- Retrieve similar historical defects using semantic search.
+- Investigate probable root causes.
+- Identify duplicate or related bug reports.
+- Recommend possible fixes using historical resolutions and programming practices.
+- Provide an interactive debugging dashboard.
 - Expose bug analysis functionality through REST APIs.
 
 ## 3. Technology Stack
@@ -33,21 +43,23 @@ The main objective is to reduce manual debugging effort and make software error 
 | Technology | Purpose |
 |---|---|
 | Python | Core programming language |
-| Streamlit | Interactive user interface |
+| Streamlit | Interactive dashboard |
 | FastAPI | REST API development |
 | Uvicorn | API server |
-| SQLite | Store submitted bug reports |
+| SQLite | Storage of submitted bug reports |
 | Pandas | Dataset processing and analysis |
-| Sentence Transformers | Generate text embeddings |
+| Sentence Transformers | Text embedding generation |
 | ChromaDB | Vector database and semantic search |
-| Requests | Collect public bug reports |
+| Requests | HTTP requests and data collection |
 | Pytest | Automated testing |
 
 **Embedding Model:** `all-MiniLM-L6-v2`
 
+The embedding model converts bug descriptions into numerical representations that help retrieve semantically similar historical issues.
+
 ## 4. System Architecture
 
-The platform follows a modular architecture consisting of a frontend, backend API, database, historical knowledge base, and multi-agent intelligence layer.
+The platform follows a modular architecture consisting of a user interface, API layer, multi-agent analysis system, database, and historical knowledge base.
 
 ### System Architecture Diagram
 
@@ -57,342 +69,415 @@ The platform follows a modular architecture consisting of a frontend, backend AP
 
 **1. Developer / User Layer**
 - Accepts error messages.
-- Accepts source code.
-- Accepts stack traces.
-- Supports log and file uploads.
+- Accepts source code and stack traces.
+- Supports TXT, LOG, PY, and JSON file uploads.
 
 **2. Frontend Layer – Streamlit**
 - Provides the bug submission interface.
 - Displays diagnosis results.
-- Provides dashboard statistics.
-- Displays historical bug records.
+- Shows individual agent analysis.
+- Provides analytics and historical bug information.
 
-**3. Backend / API Layer – Python and FastAPI**
-- Processes incoming requests.
-- Coordinates application modules.
-- Manages data flow.
-- Connects the frontend with the analysis system.
+**3. API Layer – FastAPI**
+- Processes incoming API requests.
+- Coordinates the bug analysis workflow.
+- Provides REST endpoints.
+- Returns diagnosis and bug history information.
 
 **4. Database Layer – SQLite**
-- Stores bug IDs.
-- Stores submitted reports.
-- Maintains diagnosis history.
+- Stores unique bug IDs.
+- Stores submitted error messages.
+- Stores source code and uploaded file content.
+- Maintains submission timestamps and bug history.
 
-**5. Knowledge Base and RAG Pipeline**
+**5. Knowledge Base and Semantic Retrieval**
 - Uses historical Mozilla, Apache, and Eclipse defect records.
-- Processes and generates embeddings.
+- Generates text embeddings using Sentence Transformers.
 - Stores vector representations in ChromaDB.
-- Retrieves similar historical bugs using semantic search.
+- Retrieves similar historical bugs using semantic similarity.
 
-**6. AI Intelligence Layer**
-- Triage Agent classifies bug severity and priority.
-- Log Analysis Agent extracts exception and stack-trace information.
-- Multi-Agent Orchestrator coordinates the agents.
+**6. Multi-Agent Intelligence Layer**
+- Triage Agent.
+- Log Analysis Agent.
+- Root Cause Agent.
+- Duplicate Detection Agent.
+- Remediation Agent.
 
 **7. Output Layer**
-- Displays diagnosis reports.
-- Shows similar historical bugs.
-- Provides historical root causes and suggested resolutions.
+- Displays bug diagnosis results.
+- Shows similar historical defects.
+- Explains probable root causes.
+- Provides recommended fixes and supporting historical evidence.
 
-**Note:** The architecture illustration also shows planned enhancements such as local LLM integration, root-cause generation, duplicate detection, remediation, corrected-code generation, interactive debugging chat, and code validation. These are not all implemented in the current version.
+## 5. Multi-Agent System
 
-## 5. Implemented Modules – Milestone 1
+The platform uses five specialized agents coordinated through a Multi-Agent Orchestrator.
 
-### Module 1: Research and Technical Understanding
+### 5.1 Triage Agent
 
-- Studied software defect analysis.
-- Understood Retrieval-Augmented Generation (RAG).
-- Studied semantic similarity and embeddings.
-- Selected the project technology stack.
-
-### Module 2: System Architecture
-
-- Designed the system architecture.
-- Identified the main modules.
-- Defined the workflow and data storage structure.
-
-### Module 3: Bug Submission Module
-
-- Accepts error messages.
-- Accepts source code.
-- Supports TXT, LOG, PY, and JSON file uploads.
-- Generates a unique bug ID.
-- Stores submitted reports in SQLite.
-- Displays previous bug submissions.
-
-### Module 4: Historical Defect Knowledge Base
-
-- Collected public Mozilla, Apache, and Eclipse defect records.
-- Combined and standardized 210 records.
-- Generated embeddings using Sentence Transformers.
-- Indexed the records in ChromaDB.
-- Tested semantic retrieval using sample error queries.
-
-## 6. Implemented Modules – Milestone 2
-
-### Module 1: Triage Agent
-
-The Triage Agent analyzes submitted bug information using rule-based classification.
+Classifies submitted bugs based on severity, priority, and affected software component.
 
 Responsibilities:
-- Classifies bug severity.
-- Assigns bug priority.
-- Identifies affected software components.
-- Provides confidence scores.
-- Generates classification explanations.
+- Identifies Critical, High, Medium, and Low severity.
+- Assigns P1, P2, P3, and P4 priorities.
+- Identifies affected components.
+- Generates confidence scores and explanations.
 
-### Module 2: Log Analysis Agent
+### 5.2 Log Analysis Agent
 
-The Log Analysis Agent analyzes error messages and stack traces.
+Examines error messages, logs, stack traces, and submitted source code.
 
 Responsibilities:
 - Identifies exception types.
-- Extracts error messages.
-- Identifies failure-point file names.
-- Extracts line numbers and method names.
-- Identifies probable code paths.
+- Extracts error information.
+- Identifies line numbers and method names when available.
+- Analyzes probable code paths.
 - Provides confidence scores.
 
-### Module 3: Multi-Agent Orchestrator
+### 5.3 Root Cause Agent
 
-The Multi-Agent Orchestrator coordinates the Triage Agent and Log Analysis Agent.
+Investigates the probable underlying reason behind a software error.
 
 Responsibilities:
-- Runs both agents.
-- Collects their analysis results.
-- Handles agent execution failures.
-- Reports completed, partial, or failed analysis status.
+- Examines identified exceptions.
+- Uses failure-point and code-path information.
+- Compares relevant historical bug records.
+- Generates probable root-cause explanations.
+- Provides supporting evidence and confidence scores.
 
-### Module 4: Historical Bug Retrieval
+### 5.4 Duplicate Detection Agent
 
-- Generates embeddings for submitted bug information.
-- Searches historical bug records using ChromaDB.
-- Retrieves similar historical defects.
-- Displays similarity scores.
-- Provides historical root-cause information and suggested resolutions.
+Compares submitted bugs with historical defect records.
 
-### Module 5: FastAPI Integration
+Responsibilities:
+- Retrieves similar historical issues.
+- Evaluates semantic similarity.
+- Classifies results as Likely Duplicate, Related Issue, New, or Unmatched.
+- Helps reduce repeated investigation of similar defects.
 
-The platform provides REST API endpoints for bug analysis and bug history.
+### 5.5 Remediation Agent
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/` | API information |
-| GET | `/health` | Health check |
-| POST | `/analyze-bug` | Analyze a submitted bug |
-| GET | `/bug-history` | Retrieve submitted bug history |
+Recommends possible solutions for identified defects.
 
-Interactive API documentation is available through Swagger UI.
+Responsibilities:
+- Retrieves historical bug resolutions.
+- Generates general programming recommendations.
+- Provides supporting bug IDs.
+- Displays recommendation confidence and reasoning.
 
-### Module 6: Interactive Dashboard
+**Important:** The platform currently recommends possible fixes for developer review. It does not automatically modify source code or guarantee that a recommendation will resolve the defect.
 
-The Streamlit dashboard provides five main pages:
+## 6. Multi-Agent Orchestration
 
-- **Overview:** Displays project statistics and recent submissions.
-- **Submit Bug:** Accepts errors, source code, and uploaded files.
-- **Bug Diagnosis:** Displays multi-agent analysis and similar historical bugs.
-- **Knowledge Base:** Displays and searches historical bug records.
-- **Bug History:** Displays and searches previously submitted bug reports.
+The Multi-Agent Orchestrator coordinates the execution of the five agents.
 
-## 7. Dataset Information
+Its responsibilities include:
+- Passing submitted bug information to the appropriate agents.
+- Collecting agent analysis results.
+- Sharing relevant findings between agents.
+- Handling agent execution failures.
+- Combining the analysis into a diagnosis result.
 
-| Dataset | Records |
+The orchestrator connects individual analysis modules into a single debugging workflow.
+
+## 7. Historical Defect Knowledge Base
+
+The platform uses public historical defect records from Mozilla, Apache, and Eclipse.
+
+### Dataset Information
+
+| Dataset | Original Records |
 |---|---:|
 | Mozilla Bugzilla | 50 |
 | Apache Jira | 50 |
 | Eclipse Bugzilla | 100 |
 | Local Sample Dataset | 10 |
-| **Total** | **210** |
+| **Original Total** | **210** |
 
-The Eclipse dataset currently contains a sample of 100 records.
+An additional resolved test record, `TEST-KB-001`, was added through the knowledge-base growth functionality.
 
-## 8. Project Folder Structure
+**Latest verified indexed count: 211 records.**
 
-```text
-Intelligent-Bug-Diagnosis/
-│
-├── app.py
-├── api.py
-├── requirements.txt
-├── README.md
-├── .gitignore
-│
-├── agents/
-│   ├── triage_agent.py
-│   └── log_analysis_agent.py
-│
-├── schemas/
-│
-├── tests/
-│   ├── test_triage.py
-│   ├── test_log_analysis.py
-│   ├── test_orchestration.py
-│   ├── test_historical_accuracy.py
-│   └── test_agent_accuracy.py
-│
-├── database/
-│   └── bug_history.db
-│
-├── datasets/
-│   ├── historical_bugs.csv
-│   ├── mozilla_bugs.csv
-│   ├── apache_bugs.csv
-│   ├── eclipse_bugs.csv
-│   └── combined_historical_bugs.csv
-│
-├── docs/
-│   └── system_architecture.png
-│
-└── knowledge_base/
-    ├── fetch_public_bugs.py
-    ├── combine_datasets.py
-    ├── build_knowledge_base.py
-    ├── test_search.py
-    └── chroma_db/
-```
+The knowledge base can be extended with additional resolved bug records.
 
-Generated ChromaDB files and local database files are excluded from Git where appropriate.
+### Knowledge Base Workflow
 
-## 9. Installation and Execution
+1. Collect and combine historical bug reports.
+2. Standardize the dataset.
+3. Generate embeddings using `all-MiniLM-L6-v2`.
+4. Store the embeddings and metadata in ChromaDB.
+5. Convert new bug descriptions into embeddings.
+6. Retrieve similar historical defects.
+7. Use relevant records to support root-cause analysis and remediation recommendations.
 
-### Step 1: Clone the repository
+## 8. REST API
 
-```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
-cd Intelligent-Bug-Diagnosis
-```
+The platform provides REST API functionality through FastAPI.
 
-### Step 2: Create a virtual environment
+### Available Endpoints
 
-```bash
-python3 -m venv .venv
-```
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/` | API information |
+| GET | `/health` | API health check |
+| POST | `/analyze-bug` | Analyze submitted bug information |
+| GET | `/bug-history` | Retrieve submitted bug history |
 
-### Step 3: Activate the environment
+### Interactive API Documentation
 
-For macOS/Linux:
+FastAPI provides Swagger UI for exploring and testing the endpoints.
 
-```bash
-source .venv/bin/activate
-```
-
-### Step 4: Install dependencies
-
-```bash
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-Alternatively, using uv:
-
-```bash
-uv pip install -r requirements.txt
-```
-
-### Step 5: Build the historical knowledge base
-
-```bash
-python knowledge_base/build_knowledge_base.py
-```
-
-### Step 6: Run the Streamlit dashboard
-
-```bash
-streamlit run app.py
-```
-
-Open the local URL displayed in the terminal, usually:
-
-`http://localhost:8501`
-
-### Step 7: Run the FastAPI server
-
-Open another terminal and execute:
-
-```bash
-uvicorn api:app --host 0.0.0.0 --port 8000 --reload
-```
-
-API documentation:
+Open:
 
 `http://localhost:8000/docs`
 
-### Step 8: Run automated tests
+### API Request Example
+
+POST `/analyze-bug`
+
+```json
+{
+  "error_message": "IndexError: list index out of range",
+  "source_code": "users = ['Alice', 'Bob']\nprint(users[3])",
+  "file_content": "",
+  "log_text": "",
+  "file_name": "example.py"
+}
+```
+
+The API returns the analysis result and, when the analysis completes successfully, a generated bug ID and submission timestamp.
+
+## 9. Streamlit Dashboard
+
+The Streamlit dashboard provides an interactive interface for using and monitoring the platform.
+
+### Main Dashboard Pages
+
+- **Overview:** Displays platform statistics and recent submissions.
+- **Submit Bug:** Accepts error descriptions, source code, and supported file uploads.
+- **Bug Diagnosis:** Displays the combined analysis and historical solutions.
+- **Knowledge Base:** Displays historical records and supports adding resolved bugs.
+- **Bug History:** Displays previously submitted bug reports.
+- **Triage Agent:** Explains severity and priority classification.
+- **Log Analysis Agent:** Displays exception and failure-point analysis.
+- **Root Cause Agent:** Explains probable underlying causes.
+- **Duplicate Detection Agent:** Displays similar historical issues.
+- **Remediation Agent:** Shows suggested fixes and supporting evidence.
+- **Defect Pattern Analytics:** Displays patterns and statistics from analyzed reports.
+- **System Testing:** Provides the project testing interface.
+
+### Supported Upload Formats
+
+- TXT
+- LOG
+- PY
+- JSON
+
+Maximum upload size: 200 MB per file.
+
+## 10. Testing and Validation
+
+The platform includes automated tests using Pytest.
+
+### Current Automated Test Results
+
+**Latest verified test execution: 18 passed.**
 
 ```bash
 python -m pytest tests/ -v
 ```
 
-## 10. Testing and Validation
+The automated tests cover:
+- Triage Agent classification.
+- Log Analysis Agent exception detection.
+- Agent accuracy checks.
+- Historical dataset validation.
+- Multi-agent orchestration.
+- Root Cause Agent functionality.
+- Duplicate Detection Agent functionality.
+- Remediation Agent functionality.
 
-The project includes automated tests for the agents, orchestration, and historical analysis.
+### Manual Demonstration Scenarios
 
-**Latest recorded automated test results:**
+The following three scenarios were successfully tested through the dashboard.
 
-| Test Module | Passed |
-|---|---:|
-| Triage Agent | 4 |
-| Log Analysis Agent | 4 |
-| Multi-Agent Orchestration | 1 |
-| Historical Accuracy | 1 |
-| Agent Accuracy | 8 |
-| **Total** | **18/18** |
+| Test Scenario | Identified Error | Historical Match |
+|---|---|---|
+| User list access | IndexError | TEST-KB-001, BUG002 |
+| Empty list average | ZeroDivisionError | BUG001 |
+| Missing configuration file | FileNotFoundError | BUG004 |
 
-Additional validation includes:
+These tests demonstrated error identification, probable root-cause analysis, historical retrieval, duplicate detection, and fix recommendations.
 
-- Manual testing of bug submissions.
-- Exception-type identification.
-- Stack-trace extraction.
-- Historical similarity retrieval.
-- Dashboard page testing.
-- FastAPI endpoint testing.
-- Knowledge Base search across all 210 historical records.
-- Bug History search and retrieval.
+Some source-code inputs may not provide an exact failure location. Source-location detection is an area for further improvement.
 
-The reported 100% agent accuracy applies to the limited fixed test cases, not generalized performance on arbitrary software defects.
+## 11. Project Folder Structure
 
-## 11. Current Project Status
+```text
+Intelligent-Bug-Diagnosis/
+│
+├── agents/
+│   ├── __init__.py
+│   ├── triage_agent.py
+│   ├── log_analysis_agent.py
+│   ├── root_cause_agent.py
+│   ├── duplicate_detection_agent.py
+│   ├── remediation_agent.py
+│   └── orchestrator.py
+│
+├── database/
+│   └── bug_history.db
+│
+├── datasets/
+│   ├── apache_bugs.csv
+│   ├── eclipse_bugs.csv
+│   ├── mozilla_bugs.csv
+│   ├── combined_historical_bugs.csv
+│   └── historical_bugs.csv
+│
+├── docs/
+│   └── system_architecture.png
+│
+├── knowledge_base/
+│   ├── build_knowledge_base.py
+│   ├── combine_datasets.py
+│   ├── fetch_public_bugs.py
+│   └── test_search.py
+│
+├── tests/
+│   ├── test_agent_accuracy.py
+│   ├── test_duplicate_detection.py
+│   ├── test_historical_accuracy.py
+│   ├── test_log_analysis.py
+│   ├── test_orchestration.py
+│   ├── test_remediation.py
+│   ├── test_root_cause.py
+│   └── test_triage.py
+│
+├── app.py
+├── api.py
+├── requirements.txt
+├── README.md
+└── .gitignore
+```
 
-### Milestone 1: Research, Architecture, Bug Submission, and Historical Knowledge Base
+Generated databases, virtual environments, caches, and ChromaDB storage are maintained separately and should not be committed unnecessarily.
 
-- Research and technical understanding: Completed.
-- System architecture: Completed.
-- Bug submission module: Implemented and tested.
-- Historical defect knowledge base: Built and tested.
-- Semantic search: Implemented and tested.
+## 12. Installation and Execution
 
-### Milestone 2: Multi-Agent Bug Analysis and API Integration
+### Prerequisites
 
-- Triage Agent: Implemented and tested.
-- Log Analysis Agent: Implemented and tested.
-- Multi-Agent Orchestrator: Implemented and tested.
-- Historical bug retrieval integration: Implemented and tested.
-- FastAPI integration: Implemented and tested.
-- Streamlit dashboard integration: Implemented and tested.
-- Automated test suite: 18 tests passed.
-- Manual dashboard testing: Completed.
+- Python 3.12 recommended.
+- Git.
+- GitHub Codespaces or a local development environment.
 
-## 12. Current Limitations
+### Step 1: Clone the Repository
 
-- The agents currently use rule-based analysis.
-- Historical root causes and resolutions are retrieved from existing bug records; they are not newly generated by an LLM.
-- Historical similarity results depend on the quality and coverage of the available dataset.
-- Agent accuracy on a small fixed test set does not guarantee the same accuracy on real-world software defects.
-- The historical dataset contains records from different sources and may have inconsistent labels.
+```bash
+git clone https://github.com/ushasri28/Intelligent-Bug-Diagnosis.git
+cd Intelligent-Bug-Diagnosis
+```
 
-## 13. Future Enhancements
+### Step 2: Create and Activate Virtual Environment
 
-- Integrate a locally running Large Language Model using Ollama.
-- Add LLM-based root-cause explanations.
-- Introduce specialized debugging agents.
-- Implement Retrieval-Augmented Generation (RAG) for contextual explanations.
-- Develop duplicate bug detection.
-- Generate possible code fixes.
-- Validate suggested fixes through automated testing.
-- Provide interactive debugging assistance.
-- Improve classification accuracy using larger and more standardized datasets.
-- Explore optional Docker-based code validation.
+```bash
+python -m venv .venv
+```
 
-## 14. Project Goal
+Activate on Linux or macOS:
 
-The long-term goal is to develop an intelligent debugging assistant that combines multi-agent analysis, historical defect retrieval, and language-model-based reasoning to help developers understand software errors, identify their root causes, and resolve bugs more efficiently.
+```bash
+source .venv/bin/activate
+```
+
+### Step 3: Install Dependencies
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+### Step 4: Build the Historical Knowledge Base
+
+If the ChromaDB index has not already been created:
+
+```bash
+python -m knowledge_base.build_knowledge_base
+```
+
+### Step 5: Run the Streamlit Dashboard
+
+```bash
+python -m streamlit run app.py
+```
+
+### Step 6: Run the REST API
+
+Open another terminal with the virtual environment activated:
+
+```bash
+uvicorn api:app --reload
+```
+
+The API will be available at:
+
+`http://localhost:8000`
+
+Swagger documentation:
+
+`http://localhost:8000/docs`
+
+### Step 7: Run Automated Tests
+
+```bash
+python -m pytest tests/ -v
+```
+
+**Note:** The first run may download the embedding model. The historical knowledge base must also be initialized before using semantic retrieval in a fresh environment.
+
+## 13. Current Limitations
+
+- Severity and priority classification depend on rule-based patterns and may require further tuning.
+- Source-code failure-point identification is not available for every input.
+- Root-cause explanations are probable diagnoses rather than guaranteed conclusions.
+- Historical retrieval quality depends on the available dataset and similarity thresholds.
+- Recommended fixes require developer review and testing.
+- Automatic source-code modification is not implemented.
+
+## 14. Future Enhancements
+
+- Improve severity and priority classification accuracy.
+- Expand the historical defect dataset.
+- Improve source-code failure-point detection.
+- Enhance semantic duplicate detection.
+- Generate more context-aware remediation suggestions.
+- Introduce safe, optional automated code-fix assistance.
+- Add code validation and regression testing.
+- Improve analytics and debugging reports.
+- Explore local LLM integration without relying on external API keys.
+
+## 15. Project Status
+
+The project currently includes:
+- Bug submission and storage.
+- Historical defect knowledge base.
+- Five specialized analysis agents.
+- Multi-agent orchestration.
+- Semantic historical bug retrieval.
+- Duplicate detection and remediation recommendations.
+- Streamlit dashboard and analytics.
+- FastAPI REST endpoints.
+- Automated testing.
+
+**Latest verified results:**
+- 211 indexed historical bug records.
+- 5 implemented agents.
+- 18 automated tests passed.
+- 3 successful manual demonstration scenarios.
+
+---
+
+## 16. Repository
+
+GitHub: https://github.com/ushasri28/Intelligent-Bug-Diagnosis
+
+**Developed as an academic software debugging project.**
