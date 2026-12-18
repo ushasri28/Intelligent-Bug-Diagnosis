@@ -417,9 +417,34 @@ def load_collection():
         path=CHROMA_PATH
     )
 
-    return client.get_collection(
-        name="historical_bugs"
+    collection = client.get_or_create_collection(
+        name="historical_bugs",
+        metadata={"hnsw:space": "cosine"}
     )
+
+    # Automatically build the knowledge base if it is empty
+    if collection.count() == 0:
+
+        print("Knowledge base is empty. Building it now...")
+
+        subprocess.run(
+            [
+                sys.executable,
+                "knowledge_base/build_knowledge_base.py"
+            ],
+            check=True
+        )
+
+        # Reload the newly created collection
+        client = chromadb.PersistentClient(
+            path=CHROMA_PATH
+        )
+
+        collection = client.get_collection(
+            name="historical_bugs"
+        )
+
+    return collection
 
 
 @st.cache_resource
